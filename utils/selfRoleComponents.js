@@ -1,8 +1,6 @@
 const {
     ContainerBuilder,
-    MediaGalleryBuilder,
     MediaGalleryItemBuilder,
-    TextDisplayBuilder,
     StringSelectMenuBuilder,
     ActionRowBuilder,
     ButtonBuilder,

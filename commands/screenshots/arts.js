@@ -4,7 +4,6 @@ const {
 
 const ArtRepository = require("../../repositories/ArtRepository");
 const { getCategories } = require("../../services/categoryCache");
-const settings = require("../../config/settings");
 
 const {
     createCategoryMenu

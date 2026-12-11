@@ -34,7 +34,7 @@ const WELCOME_CATEGORY_NAME = "WELCOME";
 // 1.5–2.5s between channel/category creation API calls.
 const SETUP_STEP_DELAY_MS = 2000;
 
-const DEFAULT_ACCENT_COLOR = 0x5865F2;
+const DEFAULT_ACCENT_COLOR = 0xED4245; // Hornet red
 const ONBOARDING_COLOR = 0xED4245;
 const DISCORD_GUIDELINES_URL = "https://discord.com/guidelines";
 
@@ -246,8 +246,9 @@ async function setupVerificationChannels(guild, { config = null, store = Verific
     // -- category --
     let category = findCategory(guild);
     if (category) {
+        // Existing category: reuse exactly as the admin left it —
+        // never reset its overwrites on a re-run.
         reused.push(`📁 ${WELCOME_CATEGORY_NAME}`);
-        await setEveryoneOverwrites(category, EVERYONE_READ_ONLY).catch(() => {});
     } else {
         if (creations > 0) await sleep(delayMs);
         category = await guild.channels.create({
@@ -273,17 +274,12 @@ async function setupVerificationChannels(guild, { config = null, store = Verific
             channel = guild.channels.cache.find(c => c.name === def.name) || null;
         }
         if (channel) {
+            // Existing channel: reuse in place. Never re-parent it
+            // into WELCOME and never reset its overwrites — the
+            // admin placed it where it is on purpose, and burst
+            // mutations are what anti-nuke bots flag. Only
+            // channels created below get the spec overwrites.
             reused.push(`#${def.name}`);
-            // Re-parent a found channel into WELCOME (best effort)
-            // and fix its permissions to the spec.
-            if (channel.parentId !== category.id && typeof channel.setParent === "function") {
-                await channel.setParent(category.id).catch(() => {});
-            }
-            if (isSupport) {
-                await setEveryoneOverwrites(channel, SUPPORT_OVERWRITES).catch(() => {});
-            } else if (typeof channel.lockPermissions === "function") {
-                await channel.lockPermissions().catch(() => {});
-            }
         } else {
             if (creations > 0) await sleep(delayMs);
             channel = await guild.channels.create({

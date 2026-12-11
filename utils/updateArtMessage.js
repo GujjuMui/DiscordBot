@@ -1,5 +1,4 @@
 const ArtRepository = require("../repositories/ArtRepository");
-const settings = require("../config/settings");
 const { resolveChannel } = require("../services/guildSetup");
 
 const { createArtEmbed } = require("./embedBuilder");

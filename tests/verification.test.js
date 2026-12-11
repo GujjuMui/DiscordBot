@@ -218,8 +218,8 @@ test('onboarding embed resolves dynamic guild name and channel mentions', () => 
 test('parseAccentColor accepts hex and falls back on bad input', () => {
     assert.equal(service.parseAccentColor('#5865F2'), 0x5865F2);
     assert.equal(service.parseAccentColor('5865F2'), 0x5865F2);
-    assert.equal(service.parseAccentColor('not-a-colour'), 0x5865F2);
-    assert.equal(service.parseAccentColor(''), 0x5865F2);
+    assert.equal(service.parseAccentColor('not-a-colour'), 0xED4245);
+    assert.equal(service.parseAccentColor(''), 0xED4245);
     assert.equal(service.parseAccentColor('#ED4245', 0x111111), 0xED4245);
 });
 

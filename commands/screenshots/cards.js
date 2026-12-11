@@ -5,7 +5,6 @@ const {
 
 const CardRepository = require("../../repositories/CardRepository");
 const { getCategories } = require("../../services/categoryCache");
-const settings = require("../../config/settings");
 
 const {
     createCategoryMenu
@@ -36,7 +35,7 @@ module.exports = {
         }
 
         const embed = new EmbedBuilder()
-            .setColor(0x00b894)
+            .setColor(0xff9900)
             .setTitle(`${"🎴"} Browse SFA Cards`)
             .setDescription("Select a category from the dropdown below.");
 

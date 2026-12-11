@@ -33,12 +33,6 @@ function get(messageId) {
     return galleries.get(messageId);
 }
 
-function setIndex(messageId, index) {
-    const gallery = galleries.get(messageId);
-    if (!gallery) return;
-
-    gallery.index = index;
-}
 
 function next(messageId) {
     const gallery = galleries.get(messageId);
@@ -65,7 +59,6 @@ function close(messageId) {
 module.exports = {
     open,
     get,
-    setIndex,
     next,
     previous,
     close,

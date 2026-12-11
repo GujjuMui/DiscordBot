@@ -2,7 +2,6 @@ const { createCardEmbed } = require("./embedBuilder")
 
 const CardRepository = require("../repositories/CardRepository");
 
-const settings = require("../config/settings");
 const { resolveChannel } = require("../services/guildSetup");
 
 // Re-syncs a card's showcase message after an edit. Returns true

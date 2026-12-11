@@ -5,8 +5,8 @@ const {
 } = require("discord.js");
 
 const LinkRepository = require("../../repositories/LinkRepository");
-const settings = require("../../config/settings");
 const { resolveChannel } = require("../../services/guildSetup");
+const { invalidateCategories } = require("../../services/categoryCache");
 const logger = require("../../utils/logger");
 
 module.exports = {
@@ -36,6 +36,7 @@ module.exports = {
         const title = interaction.options.getString("title");
 
         const deleted = await LinkRepository.delete(title);
+        invalidateCategories("Link");
 
         if (!deleted) {
 
@@ -69,7 +70,7 @@ module.exports = {
                     }
 
                 } catch (err) {
-                    console.log(
+                    console.error(
                         "Couldn't delete link showcase message."
                     );
                 }

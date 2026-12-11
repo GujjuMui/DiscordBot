@@ -6,7 +6,6 @@ const {
     StringSelectMenuBuilder,
     StringSelectMenuOptionBuilder
 } = require("discord.js");
-const settings = require("../config/settings");
 const { COLORS } = require("../config/constants");
 
 const path = require("path");
@@ -261,29 +260,7 @@ function createGalleryButtons() {
     );
 }
 
-    function createCardGalleryButtons() {
-
-    return new ActionRowBuilder().addComponents(
-
-        new ButtonBuilder()
-            .setCustomId("gallery_prev")
-            .setEmoji("◀️")
-            .setStyle(ButtonStyle.Secondary),
-
-        new ButtonBuilder()
-            .setCustomId("gallery_favorite")
-            .setEmoji("❤️")
-            .setStyle(ButtonStyle.Danger),
-
-        new ButtonBuilder()
-            .setCustomId("gallery_next")
-            .setEmoji("▶️")
-            .setStyle(ButtonStyle.Secondary)
-
-    );
-
-}
-
+    
 function createCategoryMenu(type, categories, page = 0) {
 
     const PAGE_SIZE = 25;
@@ -462,6 +439,5 @@ module.exports = {
     createLinkCategoryMenu,
     createEditArtButtons,
     createDeleteButtons,
-    createCardGalleryButtons,
     createEditCardButtons
                 };

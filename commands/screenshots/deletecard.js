@@ -6,8 +6,8 @@ const {
 
 const CardRepository = require("../../repositories/CardRepository");
 
-const settings = require("../../config/settings");
 const { resolveChannel } = require("../../services/guildSetup");
+const { invalidateCategories } = require("../../services/categoryCache");
 
 const logger = require("../../utils/logger");
 
@@ -71,7 +71,7 @@ if (channel && card.discordMessageId) {
 
     } catch (err) {
 
-        console.log(
+        console.error(
             "Card message already deleted or not found."
         );
 
@@ -80,6 +80,7 @@ if (channel && card.discordMessageId) {
 }
 
 await CardRepository.delete(cardId);
+        invalidateCategories("Card");
 
 await logger({
 

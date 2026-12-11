@@ -1,7 +1,7 @@
-// Shared 5-minute TTL cache for distinct('category') results.
+// Shared 60-second TTL cache for distinct('category') results.
 // /cards, /arts and /links used to run an unbounded find() and map
 // categories in memory on every invocation; now they share one
-// distinct() call per model per 5 minutes. galleryButtonHandler's
+// distinct() call per model per minute. galleryButtonHandler's
 // Back branch reuses the same cache.
 const { CACHE_TTL_MS } = require("../config/constants");
 

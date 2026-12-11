@@ -3,7 +3,6 @@ const {
     EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
-    ButtonStyle
 } = require("discord.js");
 
 const logger = require("../utils/logger");

@@ -9,7 +9,6 @@ const {
 const { COLORS } = require("../../config/constants");
 const { getSettings, updateSetting } = require("../../config/configLoader");
 const {
-    CHANNEL_NAMES,
     rememberPickedChannel,
     resolveChannel
 } = require("../../services/guildSetup");
@@ -21,7 +20,6 @@ const {
 // anywhere decides what is listed. A channel that does not exist
 // (e.g. the optional how-to-join channel) simply is not listed.
 
-const FIELD_VALUE_LIMIT = 1024;
 const EMBED_TOTAL_LIMIT = 5900;
 const MAX_FIELDS = 25;
 
@@ -54,7 +52,7 @@ function truncateList(lines) {
     return kept.join("\n");
 }
 
-function buildServerMapEmbed(guild) {
+function buildServerMapEmbed(guild, joinChannel = null) {
     const channels = cacheValues(guild.channels.cache)
         .filter(c => c.type !== ChannelType.GuildCategory);
 
@@ -76,11 +74,10 @@ function buildServerMapEmbed(guild) {
         ?? cacheSize(guild.members?.cache);
     const roleCount = cacheSize(guild.roles?.cache);
 
-    // The how-to-join channel is optional: it is only pointed at
-    // when it actually exists on this server.
-    const howToJoin = guild.channels.cache.find
-        ? guild.channels.cache.find(c => c.name === CHANNEL_NAMES.howToJoin)
-        : channels.find(c => c.name === CHANNEL_NAMES.howToJoin);
+    // The join pointer is optional: it is only shown when a
+    // tryout / how-to-join channel is actually set on this server
+    // (resolved by the caller, admin-picked channel first).
+    const howToJoin = joinChannel;
 
     let description =
         `👥 **${memberCount}** members • ` +
@@ -187,7 +184,14 @@ module.exports = {
             });
         }
 
-        const embed = buildServerMapEmbed(guild);
+        // "Join the clan" redirects to the tryout channel, like
+        // the welcome button; how-to-join is the fallback.
+        const joinResolved = (await resolveChannel(
+            guild, "tryout", { create: false }
+        ).catch(() => null)) || (await resolveChannel(
+            guild, "howToJoin", { create: false }
+        ).catch(() => null));
+        const embed = buildServerMapEmbed(guild, joinResolved?.channel || null);
 
         // The previous map message, remembered in BotSettings extras
         // (see the v1.6 resolver: extras round-trip through

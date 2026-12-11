@@ -157,8 +157,14 @@ function ownerCommands() {
             "**Utilities**\n\n" +
 
             "`/say`\n" +
+            "`/editsay`\n" +
             "`/spam`\n" +
             "`/stopspam`\n" +
+            "`/giverole`\n" +
+            "`/refreshgallery`\n" +
+            "`/servermap`\n" +
+            "`/diagnostics`\n" +
+            "`/sync`\n" +
             "`/selfroles` - Create or refresh the self-role panel"
 
         )

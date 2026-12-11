@@ -5,7 +5,6 @@ const {
 
 const LinkRepository = require("../../repositories/LinkRepository");
 const { getCategories } = require("../../services/categoryCache");
-const settings = require("../../config/settings");
 const { createLinkCategoryMenu } = require("../../utils/embedBuilder");
 
 module.exports = {

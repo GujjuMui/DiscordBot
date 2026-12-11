@@ -54,7 +54,6 @@ const repoStub = {
 const repoPath = require.resolve(path.join(root, 'repositories', 'BotSettingsRepository.js'));
 require.cache[repoPath] = { id: repoPath, filename: repoPath, loaded: true, exports: repoStub };
 
-const { ChannelType } = require('discord.js');
 const settings = require(path.join(root, 'config', 'settings.js'));
 const guildSetup = require(path.join(root, 'services', 'guildSetup.js'));
 const selfRoleCustom = require(path.join(root, 'services', 'selfRoleCustom.js'));

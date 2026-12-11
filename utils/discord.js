@@ -16,44 +16,12 @@ function sleep(ms) {
 //  - fresh     -> reply
 // Expired interactions (10062) and double-replies (40060) are swallowed;
 // anything else is rethrown so the caller's error path still runs.
-async function safeReply(interaction, payload) {
-    if (!interaction) return false;
-    try {
-        if (interaction.deferred) {
-            await interaction.editReply(payload);
-        } else if (interaction.replied) {
-            await interaction.followUp(payload);
-        } else {
-            await interaction.reply(payload);
-        }
-        return true;
-    } catch (err) {
-        if (IGNORED_CODES.has(err?.code)) return false;
-        throw err;
-    }
-}
 
 // True only if the bot can actually manage the role: it has
 // ManageRoles and its highest role sits above the target role.
 // Call this BEFORE roles.add/remove so failures are a clear message
 // instead of a silent Discord 50013.
-function canManageRole(botMember, role) {
-    if (!botMember || !role) return false;
-    if (!botMember.permissions?.has(PermissionsBitField.Flags.ManageRoles)) return false;
-    const highest = botMember.roles?.highest;
-    if (!highest) return false;
-    return role.position < highest.position;
-}
 
-function assertTextChannel(channel) {
-    return Boolean(
-        channel &&
-        typeof channel.isTextBased === "function" &&
-        channel.isTextBased() &&
-        channel.permissionsFor &&
-        true
-    );
-}
 
 // Retry a Discord/DB call with backoff. Honours Discord's own
 // retry_after (seconds, on 429s) and stops immediately on 403/404
@@ -149,9 +117,6 @@ async function replyWithError(interaction, respondToDeferred = true) {
 }
 
 module.exports = {
-    safeReply,
-    canManageRole,
-    assertTextChannel,
     retryWithBackoff,
     chunkedEach,
     sleep,

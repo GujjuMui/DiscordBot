@@ -1,7 +1,7 @@
 const ArtRepository = require("../repositories/ArtRepository");
 const { MessageFlags } = require("discord.js");
-const settings = require("../config/settings");
 const { resolveChannel } = require("../services/guildSetup");
+const { invalidateCategories } = require("../services/categoryCache");
 const checkAdminPermission = require("../utils/checkAdminPermission");
 
 module.exports = async interaction => {
@@ -57,11 +57,12 @@ module.exports = async interaction => {
             const message = await channel.messages.fetch(art.discordMessageId);
             await message.delete();
         } catch {
-            console.log("Couldn't delete artwork message.");
+            console.error("Couldn't delete artwork message.");
         }
     }
 
     await ArtRepository.delete(artId);
+    invalidateCategories("Art");
 
     await interaction.update({
         content: `✅ ${art.artName} deleted successfully.`,

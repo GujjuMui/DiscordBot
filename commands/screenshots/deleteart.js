@@ -7,7 +7,6 @@ const {
 } = require("discord.js");
 
 const ArtRepository = require("../../repositories/ArtRepository");
-const settings = require("../../config/settings");
 const logger = require("../../utils/logger");
 
 module.exports = {

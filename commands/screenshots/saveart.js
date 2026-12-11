@@ -7,8 +7,8 @@ const ArtRepository = require("../../repositories/ArtRepository");
 
 const { generateArtId } = require("../../utils/idGenerator");
 
-const settings = require("../../config/settings");
 const { resolveChannel } = require("../../services/guildSetup");
+const { invalidateCategories } = require("../../services/categoryCache");
 
 const saveImage = require("../../utils/saveImage");
 
@@ -109,6 +109,7 @@ module.exports = {
                     uploaderId: interaction.user.id
 
                 });
+        invalidateCategories("Art");
             } catch (err) {
                 if (err.code !== 11000 || attempt === 2) throw err;
             }

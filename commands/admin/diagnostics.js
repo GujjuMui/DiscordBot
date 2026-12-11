@@ -7,7 +7,6 @@ const {
 const fs = require("fs");
 const path = require("path");
 
-const settings = require("../../config/settings");
 const config = require("../../config/config");
 
 module.exports = {
@@ -213,7 +212,9 @@ module.exports = {
                 "editCardModalHandler.js",
                 "verificationModalHandler.js",
                 "editArtModalHandler.js",
-                "tryoutModalHandler.js"
+                "tryoutModalHandler.js",
+                "giveroleButtonHandler.js",
+                "memberJoinHandler.js"
 
             ];
 

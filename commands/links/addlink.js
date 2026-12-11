@@ -5,8 +5,8 @@ const {
 } = require("discord.js");
 
 const LinkRepository = require("../../repositories/LinkRepository");
-const settings = require("../../config/settings");
 const { resolveChannel } = require("../../services/guildSetup");
+const { invalidateCategories } = require("../../services/categoryCache");
 const logger = require("../../utils/logger");
 
 module.exports = {
@@ -74,6 +74,7 @@ module.exports = {
             addedById: interaction.user.id
 
         });
+        invalidateCategories("Link");
 
         await logger({
 
