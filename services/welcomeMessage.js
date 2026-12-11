@@ -10,9 +10,10 @@
 // general chat), else an existing 🎀┃welcome channel. It is
 // NEVER created: the welcome belongs in a channel the server
 // already uses, not a separate one the bot spawns. The Server
-// Map button links the resolved server-map channel; the second
-// button links the how-to-join channel when one exists, labelled
-// generically ("How to Join") — no server-specific clan text. A
+// Map button links the resolved server-map channel; the "How to
+// Join" button redirects to the tryout channel (where joining
+// actually happens), falling back to the how-to-join channel
+// when no tryout channel is set. A
 // failure to resolve or send returns false and never throws, so
 // a welcome failure can never undo a successful verification.
 const {
@@ -63,6 +64,8 @@ async function postVerificationWelcome(guild, member) {
     })();
     const howToJoinId = await (async () => {
         try {
+            const tryout = await resolveChannel(guild, "tryout", { create: false });
+            if (tryout?.channel?.id) return tryout.channel.id;
             const resolved = await resolveChannel(guild, "howToJoin", { create: false });
             return resolved?.channel?.id || "";
         } catch {
