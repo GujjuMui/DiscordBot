@@ -6,7 +6,7 @@ const {
 const CardRepository = require("../../repositories/CardRepository");
 const ArtRepository = require("../../repositories/ArtRepository");
 
-const settings = require("../../config/settings");
+const { resolveChannel, CHANNEL_NAMES } = require("../../services/guildSetup");
 const { chunkedEach } = require("../../utils/discord");
 
 const {
@@ -93,15 +93,16 @@ module.exports = {
 
         // Streams documents via a cursor (no unbounded find() held in
         // memory) and refreshes them 3 at a time.
-        async function refreshAll(repository, channelName, createEmbed, idField, onUpdated) {
-            const channel =
-                interaction.guild.channels.cache.find(
-                    c => c.name === channelName
-                );
+        async function refreshAll(repository, channelKey, createEmbed, idField, onUpdated) {
+            // The assigned channel: picked with the /setup option
+            // (stored ID), else the canonical-name channel.
+            const channel = (await resolveChannel(
+                interaction.guild, channelKey, { create: false }
+            ).catch(() => null))?.channel || null;
 
             if (!channel)
                 throw new Error(
-                    `${channelName} channel not found.`
+                    `${CHANNEL_NAMES[channelKey]} channel not found.`
                 );
 
             // listAll() is oldest-first, lean — the refresh already
@@ -143,11 +144,11 @@ module.exports = {
         }
 
         async function refreshCards() {
-            await refreshAll(CardRepository, settings.channels.cards, createCardEmbed, "cardId", () => { cardsUpdated++; });
+            await refreshAll(CardRepository, "cards", createCardEmbed, "cardId", () => { cardsUpdated++; });
         }
 
         async function refreshArts() {
-            await refreshAll(ArtRepository, settings.channels.arts, createArtEmbed, "artId", () => { artsUpdated++; });
+            await refreshAll(ArtRepository, "arts", createArtEmbed, "artId", () => { artsUpdated++; });
         }
 
         try {

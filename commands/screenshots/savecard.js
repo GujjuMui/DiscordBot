@@ -10,6 +10,7 @@ const CardRepository = require("../../repositories/CardRepository");
 const { generateCardId } = require("../../utils/idGenerator");
 
 const settings = require("../../config/settings");
+const { resolveChannel } = require("../../services/guildSetup");
 
 const saveImage = require("../../utils/saveImage");
 
@@ -71,9 +72,12 @@ module.exports = {
             .map(tag => tag.trim())
             .filter(Boolean);
 
-        const channel = interaction.guild.channels.cache.find(
-            c => c.name === settings.channels.cards
-        );
+        // The assigned channel: the one picked with the /setup
+        // cards_channel option (stored ID), else the canonical-name
+        // channel. Never created here.
+        const channel = (await resolveChannel(
+            interaction.guild, "cards", { create: false }
+        ).catch(() => null))?.channel || null;
 
         if (!channel) {
 
@@ -152,4 +156,4 @@ const message = await channel.send({
 
     }
 
-};
+};

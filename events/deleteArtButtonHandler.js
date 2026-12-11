@@ -1,6 +1,7 @@
 const ArtRepository = require("../repositories/ArtRepository");
 const { MessageFlags } = require("discord.js");
 const settings = require("../config/settings");
+const { resolveChannel } = require("../services/guildSetup");
 const checkAdminPermission = require("../utils/checkAdminPermission");
 
 module.exports = async interaction => {
@@ -44,9 +45,12 @@ module.exports = async interaction => {
         return true;
     }
 
-    const channel = interaction.guild.channels.cache.find(
-        channel => channel.name === settings.channels.arts
-    );
+    // The assigned channel: the one picked with the /setup
+    // arts_channel option (stored ID), else the canonical-name
+    // channel. Never created here.
+    const channel = (await resolveChannel(
+        interaction.guild, "arts", { create: false }
+    ).catch(() => null))?.channel || null;
 
     if (channel && art.discordMessageId) {
         try {

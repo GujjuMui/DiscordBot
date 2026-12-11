@@ -7,6 +7,7 @@ const {
 const CardRepository = require("../../repositories/CardRepository");
 
 const settings = require("../../config/settings");
+const { resolveChannel } = require("../../services/guildSetup");
 
 const logger = require("../../utils/logger");
 
@@ -51,9 +52,12 @@ module.exports = {
 
     const guild = interaction.guild;
 
-const channel = guild.channels.cache.find(
-    c => c.name === settings.channels.cards
-);
+// The assigned channel: the one picked with the /setup
+// cards_channel option (stored ID), else the canonical-name
+// channel. Never created here.
+const channel = (await resolveChannel(
+    guild, "cards", { create: false }
+).catch(() => null))?.channel || null;
 
 if (channel && card.discordMessageId) {
 
@@ -99,4 +103,4 @@ return interaction.editReply({
 
 }
 
-};
+};

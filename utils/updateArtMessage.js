@@ -1,5 +1,6 @@
 const ArtRepository = require("../repositories/ArtRepository");
 const settings = require("../config/settings");
+const { resolveChannel } = require("../services/guildSetup");
 
 const { createArtEmbed } = require("./embedBuilder");
 
@@ -18,9 +19,12 @@ module.exports = async (artId, client, guild = null) => {
         return false;
     }
 
-    const channel = resolvedGuild.channels.cache.find(
-        c => c.name === settings.channels.arts
-    );
+    // The assigned channel: the one picked with the /setup
+    // arts_channel option (stored ID), else the canonical-name
+    // channel. Never created here.
+    const channel = (await resolveChannel(
+        resolvedGuild, "arts", { create: false }
+    ).catch(() => null))?.channel || null;
 
     if (!channel) return false;
 

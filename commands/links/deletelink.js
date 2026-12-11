@@ -6,6 +6,7 @@ const {
 
 const LinkRepository = require("../../repositories/LinkRepository");
 const settings = require("../../config/settings");
+const { resolveChannel } = require("../../services/guildSetup");
 const logger = require("../../utils/logger");
 
 module.exports = {
@@ -47,10 +48,12 @@ module.exports = {
         // Delete showcase message
         if (deleted.discordMessageId) {
 
-            const contentChannel =
-                interaction.guild.channels.cache.find(
-                    c => c.name === settings.channels.links
-                );
+            // The assigned channel: the one picked with the /setup
+            // links_channel option (stored ID), else the canonical-name
+            // channel. Never created here.
+            const contentChannel = (await resolveChannel(
+                interaction.guild, "links", { create: false }
+            ).catch(() => null))?.channel || null;
 
             if (contentChannel) {
 
@@ -94,4 +97,4 @@ module.exports = {
 
     }
 
-};
+};

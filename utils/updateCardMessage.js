@@ -3,6 +3,7 @@ const { createCardEmbed } = require("./embedBuilder")
 const CardRepository = require("../repositories/CardRepository");
 
 const settings = require("../config/settings");
+const { resolveChannel } = require("../services/guildSetup");
 
 // Re-syncs a card's showcase message after an edit. Returns true
 // when the message was updated, false when it could not be (card
@@ -23,9 +24,12 @@ module.exports = async (cardId, client, guild = null) => {
         return false;
     }
 
-    const channel = resolvedGuild.channels.cache.find(
-        c => c.name === settings.channels.cards
-    );
+    // The assigned channel: the one picked with the /setup
+    // cards_channel option (stored ID), else the canonical-name
+    // channel. Never created here.
+    const channel = (await resolveChannel(
+        resolvedGuild, "cards", { create: false }
+    ).catch(() => null))?.channel || null;
 
     if (!channel) return false;
 
