@@ -43,7 +43,8 @@ module.exports = async ({
     // The logs channel is looked up (stored ID, then canonical
     // name) but never created here: recreating a deleted logs
     // channel on any log call is exactly the kind of surprise
-    // creation anti-nuke bots flag. /setup creates it. A missing
+    // creation anti-nuke bots flag. The admin picks it with the
+    // /setup logs_channel option. A missing
     // channel is a silent no-op — logging must never throw.
     let channel = null;
     try {

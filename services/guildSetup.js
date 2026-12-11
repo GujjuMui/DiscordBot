@@ -6,7 +6,10 @@
 //
 //   stored ID (guild.json, or BotSettings in Mongo) -> use it
 //   else a channel/role with the canonical name -> use it, remember it
-//   else create it under its group category and remember it
+//   else create it — gallery/clan channels and roles only.
+// Picked-only channels (server map, logs, tryout, verification
+// set, self-roles, ...) are never created or moved: the admin
+// designates an existing channel with a command option.
 //
 // "Remember it" means: persist the resolved ID with
 // configLoader.updateSetting() (BotSettings in Mongo, so it survives a
@@ -23,48 +26,41 @@ const { ChannelType, PermissionFlagsBits } = require("discord.js");
 const settings = require("../config/settings");
 const { getSettings, updateSetting } = require("../config/configLoader");
 
-// Channels are grouped into separate categories by what they are
-// for — not all under one HORNET category. A channel key maps to a
-// group; a group maps to the category name shown in the channel list.
+// Only two groups still get a bot-made category, and only when a
+// missing gallery/clan channel actually has to be created (fresh
+// server bootstrap via /setup). The ✅ VERIFICATION and 🤖 HORNET
+// categories the bot used to build were deleted by the owner
+// (2026-12-11) — the bot must never recreate them, and never move
+// an existing channel into a category of its own choosing. Every
+// other channel is one the admin picks with a command option (see
+// PICKED_ONLY_KEYS below) and stays exactly where the admin put it.
 const CATEGORY_NAMES = Object.freeze({
     gallery: "🎴 FATE GALLERY",
-    verification: "✅ VERIFICATION",
-    clan: "⚔️ CLAN",
-    bot: "🤖 HORNET"
+    clan: "⚔️ CLAN"
 });
 
 const CHANNEL_CATEGORIES = Object.freeze({
     cards: "gallery",
     arts: "gallery",
     links: "gallery",
-    verification: "verification",
-    onboarding: "verification",
-    serverRules: "verification",
-    main_welcome: "verification",
-    welcome: "verification",
-    serverSupport: "verification",
-    tryout: "clan",
-    tournaments: "clan",
-    serverMap: "clan",
-    howToJoin: "clan",
-    logs: "bot"
+    tournaments: "clan"
 });
 
-// The self-roles channel is not a CHANNEL_NAMES key; it lives in
-// the bot category with the logs channel.
-const SELFROLES_CATEGORY = "bot";
-
-// Who may see what before verifying. This is the whole VERIFICATION
-// category — verification, onboarding, server rules, server guide,
-// welcome and server support. @everyone keeps ViewChannel there so
-// a new member can read the rules and verify. Every other managed
-// category hides from @everyone until the Member role is granted
-// (see applyVisibility). The "broadcast" channel the user meant is
-// the onboarding / welcome channel, which is already in this set —
-// there is no separate announcements channel. To make another
-// channel visible to unverified members, add its key here AND make
-// sure it resolves under the verification category.
-const VISIBLE_TO_UNVERIFIED = Object.freeze(new Set([
+// Channels the admin designates with a slash-command channel
+// option. The resolver adopts a stored ID or a canonical-name
+// channel in place, but NEVER creates one and NEVER moves one —
+// with none picked/found it returns null and the command tells the
+// admin which option to use. (tryout/howToJoin set the pattern;
+// serverMap, logs and the verification set joined them after the
+// owner deleted the bot-made server-map channel and the
+// ✅ VERIFICATION / 🤖 HORNET categories on 2026-12-11. The
+// verification channels themselves are built only by
+// /verification setup, under its own WELCOME category.)
+const PICKED_ONLY_KEYS = Object.freeze(new Set([
+    "serverMap",
+    "logs",
+    "tryout",
+    "howToJoin",
     "verification",
     "onboarding",
     "serverRules",
@@ -288,10 +284,10 @@ async function persistSelfRolesChannel(guild, id) {
 
 // ---- creation helpers ----
 
-// The category a channel key belongs to ("selfRoles" for the
-// self-roles channel). Unknown keys have no category.
+// The category a channel key belongs to, or null when the key has
+// none (picked-only keys and the self-roles channel never get a
+// bot-made category).
 function categoryNameFor(key) {
-    if (key === "selfRoles") return CATEGORY_NAMES[SELFROLES_CATEGORY];
     const group = CHANNEL_CATEGORIES[key];
     return group ? CATEGORY_NAMES[group] : null;
 }
@@ -322,49 +318,15 @@ async function ensureCategory(guild, key) {
     return category;
 }
 
-// Move a bot-managed channel (found by canonical name) into its
-// group category. Best effort only — it must never fail a resolve.
-// Channels found by a stored ID are deliberately NOT moved: the
-// owner may have placed a picked channel somewhere on purpose.
-async function placeInCategory(guild, key, channel) {
-    try {
-        const category = await ensureCategory(guild, key);
-        if (channel.parentId !== category.id
-            && typeof channel.setParent === "function") {
-            await spacedMutation(() => channel.setParent(category.id)).catch(() => {});
-        }
-    } catch {
-        // No Manage Channels, or creation failed — the channel still
-        // works where it is; /setup reports it on its next run.
-    }
-}
-
-// The pre-v1.8 single "HORNET" category: after /setup has moved the
-// managed channels into their group categories, delete it — but
-// ONLY if it is empty. A category that still holds any channel
-// (including channels the bot never managed) is left alone.
-async function cleanupLegacyCategory(guild) {
-    const legacy = guild.channels.cache.find(
-        c => c.type === ChannelType.GuildCategory && c.name === "HORNET"
-    );
-    if (!legacy) return false;
-    const stillUsed = guild.channels.cache.find(c => c.parentId === legacy.id);
-    if (stillUsed) return false;
-    if (typeof legacy.delete !== "function") return false;
-    await spacedMutation(() => legacy.delete()).catch(() => {});
-    return true;
-}
-
 // ---- visibility ----
 
-// Members with no roles see only the VERIFICATION category
-// (verification, onboarding, rules, guide, welcome, support — the
-// channels a new member needs to read the rules and verify). Every
-// other managed category hides from @everyone until the Member role
-// is granted — verification grants it, see
+// The bot-made categories (gallery, clan) hide from @everyone
+// until the Member role is granted — verification grants it, see
 // events/verificationModalHandler.js. The bot's own role is always
 // allowed so it can see and manage everything. Categories the bot
-// does not manage are never touched.
+// does not manage are never touched; a group whose category does
+// not exist is skipped (it is only created alongside a missing
+// gallery/clan channel, never on its own).
 async function applyVisibility(guild) {
     // The Member role opens the hidden categories. Resolving it may
     // create it (via the resolver, plain name) — a SetupPermission
@@ -374,21 +336,14 @@ async function applyVisibility(guild) {
     const botRole = me?.roles?.botRole || me?.roles?.highest || null;
     const everyone = guild.roles?.everyone || null;
     if (!everyone) return;
-    for (const [group, name] of Object.entries(CATEGORY_NAMES)) {
+    for (const name of Object.values(CATEGORY_NAMES)) {
         const category = guild.channels.cache.find(
             c => c.type === ChannelType.GuildCategory && c.name === name
         );
         if (!category) continue;
         if (typeof category.permissionOverwrites?.edit !== "function") continue;
-        const openToUnverified =
-            [...VISIBLE_TO_UNVERIFIED].some(key => CHANNEL_CATEGORIES[key] === group);
-        // The open category is read-only for @everyone: new
-        // members read the rules and verify, they do not post.
-        // (The support channel keeps its own explicit overwrite
-        // allowing sends, which wins over the category deny.)
         await spacedMutation(() => category.permissionOverwrites.edit(everyone, {
-            ViewChannel: openToUnverified,
-            ...(openToUnverified ? { SendMessages: false } : {})
+            ViewChannel: false
         }));
         await spacedMutation(() => category.permissionOverwrites.edit(memberRole, { ViewChannel: true }));
         if (botRole) {
@@ -475,42 +430,33 @@ async function normalizeRoleName(guild, role, canonicalName) {
 
 // ---- public resolver ----
 
-// Returns { channel, created } or null when { create: false } and
-// nothing resolves. Throws SetupPermissionError when creation needs
-// Manage Channels and the bot does not have it.
+// Returns { channel, created } or null when nothing resolves and
+// creation is off — always the case for PICKED_ONLY_KEYS, which
+// the admin designates with a command option. An existing channel
+// is adopted exactly where it sits: the resolver never moves a
+// channel and never recreates a category the owner deleted.
+// Creation (gallery/clan keys only, e.g. /setup on a fresh
+// server) throws SetupPermissionError when it needs Manage
+// Channels and the bot does not have it.
 async function resolveChannel(guild, key, { create = true } = {}) {
     const canonical = CHANNEL_NAMES[key];
     if (!canonical) throw new Error(`Unknown channel key: ${key}`);
+    if (PICKED_ONLY_KEYS.has(key)) create = false;
 
     const stored = await storedChannelValue(guild, key);
     const channel = await findChannelByStoredValue(guild, stored);
-    if (channel && isId(stored)) {
-        // Found by stored ID: the admin placed this channel
-        // where it is on purpose — never re-parent it, or a
-        // routine resolve (e.g. writing a log) would undo a
-        // manual rearrange and recreate the old category.
-        return { channel, created: false };
-    }
     if (channel) {
-        // Found via a stored *name* (static settings): adopt it
-        // as the bot-managed channel and place it in its group
-        // category, same as the canonical-name lookup below.
-        await persistChannel(guild, key, channel);
-        await placeInCategory(guild, key, channel);
+        if (!isId(stored)) await persistChannel(guild, key, channel);
         return { channel, created: false };
     }
 
     const byName = guild.channels.cache.find(c => c.name === canonical) || null;
     if (byName) {
         await persistChannel(guild, key, byName);
-        // Found by canonical name: it is a bot-managed channel, so
-        // move it into its group category if it sits elsewhere
-        // (e.g. left over from the old single HORNET category).
-        await placeInCategory(guild, key, byName);
         return { channel: byName, created: false };
     }
 
-    if (!create) return null;
+    if (!create || !categoryNameFor(key)) return null;
 
     const category = await ensureCategory(guild, key);
     const created = await spacedMutation(() => guild.channels.create({
@@ -523,34 +469,22 @@ async function resolveChannel(guild, key, { create = true } = {}) {
 }
 
 // Self-roles channel: stored under selfRoles.channel (static) /
-// channels.selfRolesChannel (BotSettings). Same resolve order as
-// resolveChannel, canonical name "🎭┃self-roles".
-async function resolveSelfRolesChannel(guild, { create = true } = {}) {
+// channels.selfRolesChannel (BotSettings). Picked-only like the
+// PICKED_ONLY_KEYS — the admin chooses it with the /selfroles
+// setup channel option; the resolver adopts a stored ID or the
+// canonical name in place and never creates or moves one.
+async function resolveSelfRolesChannel(guild) {
     const stored = await storedSelfRolesChannel(guild);
     let channel = await findChannelByStoredValue(guild, stored);
-    if (channel) {
-        // Stored ID: admin-placed, never re-parent (see
-        // resolveChannel).
-        return { channel, created: false };
-    }
+    if (channel) return { channel, created: false };
 
     channel = guild.channels.cache.find(c => c.name === SELFROLES_CHANNEL_NAME) || null;
     if (channel) {
         await persistSelfRolesChannel(guild, channel.id);
-        await placeInCategory(guild, "selfRoles", channel);
         return { channel, created: false };
     }
 
-    if (!create) return null;
-
-    const category = await ensureCategory(guild, "selfRoles");
-    channel = await spacedMutation(() => guild.channels.create({
-        name: SELFROLES_CHANNEL_NAME,
-        type: ChannelType.GuildText,
-        parent: category.id
-    }));
-    await persistSelfRolesChannel(guild, channel.id);
-    return { channel, created: true };
+    return null;
 }
 
 // Returns { role, created } or null when { create: false }.
@@ -684,7 +618,7 @@ async function rememberPickedChannel(guild, key, channel) {
 module.exports = {
     CATEGORY_NAMES,
     CHANNEL_CATEGORIES,
-    VISIBLE_TO_UNVERIFIED,
+    PICKED_ONLY_KEYS,
     CHANNEL_NAMES,
     NAME_CHANNEL_KEYS,
     SELFROLES_CHANNEL_NAME,
@@ -697,7 +631,6 @@ module.exports = {
     spacedMutation,
     ensureCategory,
     categoryNameFor,
-    cleanupLegacyCategory,
     applyVisibility,
     resolveChannel,
     resolveSelfRolesChannel,

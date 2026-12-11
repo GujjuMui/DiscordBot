@@ -79,7 +79,7 @@ function makeGuild(id) {
             cache,
             async create(opts) {
                 const ch = {
-                    id: `ch${++n}`,
+                    id: `${100000000000000000n + BigInt(++n)}`,
                     name: opts.name,
                     type: opts.type,
                     parentId: opts.parent || null,
@@ -141,32 +141,41 @@ function makeGuild(id) {
     };
 }
 
-function servermapInteraction(guild, replies) {
+function servermapInteraction(guild, replies, picked = null) {
     return {
         guild,
-        options: { getChannel: () => null },
+        options: { getChannel: () => picked },
         deferReply: async () => {},
         editReply: async msg => { replies.push(msg); }
     };
 }
 
-test('/servermap on a bare guild creates the map channel, posts the scanned map, and a re-run edits the same message', async () => {
+test('/servermap never creates the map channel: no pick means guidance, a picked channel gets the map and re-runs edit it', async () => {
     const guild = makeGuild('map-guild');
     // A couple of categories with channels, as a real server has.
     const galleryCat = await guild.channels.create({ name: '🎴 FATE GALLERY', type: ChannelType.GuildCategory });
     const cardsCh = await guild.channels.create({ name: '🎴┃sfa-cards', type: ChannelType.GuildText, parent: galleryCat.id });
-    const verifyCat = await guild.channels.create({ name: '✅ VERIFICATION', type: ChannelType.GuildCategory });
+    const verifyCat = await guild.channels.create({ name: 'WELCOME', type: ChannelType.GuildCategory });
     const verifyCh = await guild.channels.create({ name: '📝┃verification', type: ChannelType.GuildText, parent: verifyCat.id });
-    await guild.channels.create({ name: 'general-chat', type: ChannelType.GuildText, parent: null });
+    const generalCh = await guild.channels.create({ name: 'general-chat', type: ChannelType.GuildText, parent: null });
 
     const servermap = require(path.join(root, 'commands', 'setup', 'servermap.js'));
-    const replies = [];
-    await servermap.execute(servermapInteraction(guild, replies));
 
-    const mapChannel = [...guild._channels.values()].find(c => c.name === '🗺️┃server-map');
-    assert.ok(mapChannel, 'server-map channel must have been created');
-    const clanCat = [...guild._channels.values()].find(c => c.name === '⚔️ CLAN');
-    assert.equal(mapChannel.parentId, clanCat.id, 'server-map must live in the CLAN category');
+    const noPick = [];
+    await servermap.execute(servermapInteraction(guild, noPick));
+    assert.ok(
+        noPick.some(r => /No server-map channel is set/.test(r.content)),
+        `expected pick-a-channel guidance, got ${JSON.stringify(noPick)}`
+    );
+    assert.ok(
+        ![...guild._channels.values()].some(c => c.name === '🗺️┃server-map'),
+        'no server-map channel may be auto-created'
+    );
+
+    const replies = [];
+    await servermap.execute(servermapInteraction(guild, replies, generalCh));
+
+    const mapChannel = generalCh;
     assert.equal(mapChannel._messages.size, 1, 'exactly one map message must be posted');
     const firstMessage = [...mapChannel._messages.values()][0];
     const firstJson = firstMessage.embeds[0].toJSON();
@@ -181,7 +190,8 @@ test('/servermap on a bare guild creates the map channel, posts the scanned map,
     assert.ok(!firstJson.description.includes('Join the clan'), 'how-to-join must NOT be pointed at when the channel does not exist');
     assert.ok(replies.some(r => /posted in/.test(r.content)), `expected a posted reply, got ${JSON.stringify(replies)}`);
 
-    // The server grows: a new channel appears, and /servermap runs again.
+    // The server grows: a new channel appears, and /servermap runs
+    // again with no pick — the remembered channel is reused.
     const artsCh = await guild.channels.create({ name: '🎨┃sfa-arts', type: ChannelType.GuildText, parent: galleryCat.id });
     const replies2 = [];
     await servermap.execute(servermapInteraction(guild, replies2));
@@ -195,10 +205,10 @@ test('/servermap on a bare guild creates the map channel, posts the scanned map,
 test('/servermap lists how-to-join only when that channel exists', async () => {
     const guild = makeGuild('map-guild-2');
     const htj = await guild.channels.create({ name: '🤝┃how-to-join', type: ChannelType.GuildText, parent: null });
+    const mapChannel = await guild.channels.create({ name: 'general-chat', type: ChannelType.GuildText, parent: null });
     const servermap = require(path.join(root, 'commands', 'setup', 'servermap.js'));
     const replies = [];
-    await servermap.execute(servermapInteraction(guild, replies));
-    const mapChannel = [...guild._channels.values()].find(c => c.name === '🗺️┃server-map');
+    await servermap.execute(servermapInteraction(guild, replies, mapChannel));
     const json = [...mapChannel._messages.values()][0].embeds[0].toJSON();
     assert.ok(json.description.includes(`<#${htj.id}>`), 'map must point at how-to-join when it exists');
     assert.ok(JSON.stringify(json).includes(`<#${htj.id}>`), 'map must list how-to-join when it exists');

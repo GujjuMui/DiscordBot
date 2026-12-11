@@ -130,19 +130,19 @@ function makeGuild(id) {
 
 test('resolveChannel creates the group category and channel once, then reuses it', async () => {
     const guild = makeGuild('guild-a');
-    const first = await guildSetup.resolveChannel(guild, 'onboarding');
+    const first = await guildSetup.resolveChannel(guild, 'cards');
     assert.equal(first.created, true);
-    assert.equal(first.channel.name, '👋┃onboarding');
+    assert.equal(first.channel.name, '🎴┃sfa-cards');
     assert.equal(first.channel.type, ChannelType.GuildText);
 
     const category = guild._channels.get(first.channel.parentId);
     assert.ok(category, 'channel must be under a category');
     assert.equal(category.type, ChannelType.GuildCategory);
-    assert.equal(category.name, '✅ VERIFICATION');
+    assert.equal(category.name, '🎴 FATE GALLERY');
 
     assert.equal(guild._channels.size, 2, 'exactly one category + one channel');
 
-    const second = await guildSetup.resolveChannel(guild, 'onboarding');
+    const second = await guildSetup.resolveChannel(guild, 'cards');
     assert.equal(second.created, false);
     assert.equal(second.channel.id, first.channel.id);
     assert.equal(guild._channels.size, 2, 'second resolve must not create again');
@@ -219,16 +219,13 @@ test('resolveRole throws a clear message when the bot cannot manage roles', asyn
     );
 });
 
-test('/selfroles setup posts the panel to the auto-created channel from a bare guild', async () => {
+test('/selfroles setup never creates the channel: no pick means guidance, a picked channel gets the panel', async () => {
     const guild = makeGuild('guild-g');
-    // Text channels created by the resolver need .send for the panel.
-    const realCreate = guild.channels.create.bind(guild.channels);
-    guild.channels.create = async opts => {
-        const ch = await realCreate(opts);
-        ch.send = async () => ({ id: 'msg1' });
-        ch.messages = { fetch: async () => { throw new Error('no message'); } };
-        return ch;
-    };
+    const picked = await guild.channels.create({
+        name: 'self-role', type: ChannelType.GuildText, parent: null
+    });
+    picked.send = async () => ({ id: 'msg1' });
+    picked.messages = { fetch: async () => { throw new Error('no message'); } };
 
     const messageRepoPath = require.resolve(path.join(root, 'repositories', 'SelfRoleMessageRepository.js'));
     require.cache[messageRepoPath] = {
@@ -244,27 +241,36 @@ test('/selfroles setup posts the panel to the auto-created channel from a bare g
     }
     const selfroles = require(path.join(root, 'commands', 'admin', 'selfroles.js'));
 
-    const replies = [];
-    const interaction = {
-        user: { id: 'owner-1' },
-        guild,
-        options: {
-            getSubcommand: () => 'setup',
-            getChannel: () => null
-        },
-        deferReply: async () => {},
-        editReply: async msg => { replies.push(msg); },
-        reply: async () => {}
+    const run = async pickedChannel => {
+        const replies = [];
+        await selfroles.execute({
+            user: { id: 'owner-1' },
+            guild,
+            options: {
+                getSubcommand: () => 'setup',
+                getChannel: () => pickedChannel
+            },
+            deferReply: async () => {},
+            editReply: async msg => { replies.push(msg); },
+            reply: async () => {}
+        });
+        return replies;
     };
-    await selfroles.execute(interaction);
 
-    const channel = guild._channels.get(
-        [...guild._channels.values()].find(c => c.name === '🎭┃self-roles')?.id
-    );
-    assert.ok(channel, 'self-roles channel must have been auto-created');
+    const noPick = await run(null);
     assert.ok(
-        replies.some(r => r.content === '✅ Self role panel created.'),
-        `expected panel-created reply, got ${JSON.stringify(replies)}`
+        noPick.some(r => /No self-roles channel is set/.test(r.content)),
+        `expected pick-a-channel guidance, got ${JSON.stringify(noPick)}`
+    );
+    assert.ok(
+        ![...guild._channels.values()].some(c => c.name === '🎭┃self-roles'),
+        'no self-roles channel may be auto-created'
+    );
+
+    const withPick = await run(picked);
+    assert.ok(
+        withPick.some(r => r.content === '✅ Self role panel created.'),
+        `expected panel-created reply, got ${JSON.stringify(withPick)}`
     );
 });
 
@@ -466,22 +472,38 @@ test('unrelated roles are never renamed when the resolver runs', async () => {
     }
 });
 
-test('resolveChannel moves a canonical-name channel out of the old HORNET category into its group category', async () => {
+test('resolveChannel never moves an existing channel or recreates a deleted category', async () => {
     const guild = makeGuild('guild-j');
     const hornet = await guild.channels.create({ name: 'HORNET', type: ChannelType.GuildCategory });
     const cards = await guild.channels.create({ name: '🎴┃sfa-cards', type: ChannelType.GuildText, parent: hornet.id });
-    const { channel, created } = await guildSetup.resolveChannel(guild, 'cards');
-    assert.equal(created, false);
-    assert.equal(channel.id, cards.id);
-    const gallery = [...guild._channels.values()].find(c => c.name === '🎴 FATE GALLERY');
-    assert.ok(gallery, 'gallery category must have been created');
-    assert.equal(channel.parentId, gallery.id, 'cards must have moved into the gallery category');
+    const logs = await guild.channels.create({ name: '🐝┃hornet-logs', type: ChannelType.GuildText, parent: hornet.id });
+    const resolvedCards = await guildSetup.resolveChannel(guild, 'cards');
+    assert.equal(resolvedCards.created, false);
+    assert.equal(resolvedCards.channel.parentId, hornet.id, 'cards must stay where the admin put it');
+    const resolvedLogs = await guildSetup.resolveChannel(guild, 'logs');
+    assert.equal(resolvedLogs.channel.id, logs.id);
+    assert.equal(resolvedLogs.channel.parentId, hornet.id, 'logs must stay in the HORNET category');
+    assert.ok(
+        ![...guild._channels.values()].some(c => c.name === '🎴 FATE GALLERY' || c.name === '🤖 HORNET'),
+        'no bot category may be recreated for an existing channel'
+    );
 });
 
-test('applyVisibility hides the gallery from @everyone, keeps verification open, opens the gallery to the Member role', async () => {
+test('picked-only channels are never created on a bare guild', async () => {
+    const guild = makeGuild('guild-k');
+    for (const key of ['serverMap', 'logs', 'welcome', 'verification', 'onboarding', 'tryout', 'howToJoin']) {
+        assert.equal(
+            await guildSetup.resolveChannel(guild, key), null,
+            `${key} must not be auto-created`
+        );
+    }
+    assert.equal(await guildSetup.resolveSelfRolesChannel(guild), null);
+    assert.equal(guild._channels.size, 0, 'nothing may be created');
+});
+
+test('applyVisibility hides the gallery from @everyone and opens it to the Member role', async () => {
     const guild = makeGuild('guild-i');
     await guildSetup.resolveChannel(guild, 'cards');
-    await guildSetup.resolveChannel(guild, 'verification');
     const memberRole = (await guildSetup.resolveRole(guild, 'member')).role;
     await guildSetup.applyVisibility(guild);
     const editsFor = name => {
@@ -493,15 +515,12 @@ test('applyVisibility hides the gallery from @everyone, keeps verification open,
     assert.equal(gallery.get('everyone'), false, '@everyone must NOT see the gallery');
     assert.equal(gallery.get(memberRole.id), true, 'Member role must see the gallery');
     assert.equal(gallery.get('botrole'), true, 'the bot role must see the gallery');
-    const verification = editsFor('✅ VERIFICATION');
-    assert.equal(verification.get('everyone'), true, '@everyone must see verification');
-    assert.equal(verification.get(memberRole.id), true, 'Member role must see verification');
 });
 
-test('/setup on a bare guild puts channels in separate categories, migrates the old HORNET category, and never creates how-to-join', async () => {
+test('/setup creates only missing gallery/clan channels, never moves or deletes, and reports picked-only channels as not set', async () => {
     const guild = makeGuild('guild-k');
-    // Pre-existing server state: an old HORNET category holding the
-    // verification channel, as before v1.8.
+    // Pre-existing server state: the owner's HORNET category with
+    // the logs channel inside it, plus a verification channel.
     const hornet = await guild.channels.create({ name: 'HORNET', type: ChannelType.GuildCategory });
     const realCreate = guild.channels.create.bind(guild.channels);
     guild.channels.create = async opts => {
@@ -510,30 +529,43 @@ test('/setup on a bare guild puts channels in separate categories, migrates the 
         ch.messages = { fetch: async () => { throw new Error('no message'); } };
         return ch;
     };
+    const logs = await guild.channels.create({ name: '🐝┃hornet-logs', type: ChannelType.GuildText, parent: hornet.id });
     await guild.channels.create({ name: '📝┃verification', type: ChannelType.GuildText, parent: hornet.id });
 
     const setup = require(path.join(root, 'commands', 'setup', 'setup.js'));
-    const replies = [];
-    const interaction = {
-        guild,
-        client: {},
-        user: { id: 'owner-1' },
-        deferReply: async () => {},
-        editReply: async msg => { replies.push(msg); }
+    const run = async picks => {
+        const replies = [];
+        await setup.execute({
+            guild,
+            client: {},
+            user: { id: 'owner-1' },
+            options: { getChannel: name => picks[name] || null },
+            deferReply: async () => {},
+            editReply: async msg => { replies.push(msg); }
+        });
+        return replies;
     };
-    await setup.execute(interaction);
 
+    const replies = await run({});
     const byName = name => [...guild._channels.values()].find(c => c.name === name);
-    const cards = byName('🎴┃sfa-cards');
     const galleryCat = byName('🎴 FATE GALLERY');
-    const verificationCat = byName('✅ VERIFICATION');
-    assert.ok(galleryCat, 'gallery category must exist');
-    assert.ok(verificationCat, 'verification category must exist');
-    assert.equal(cards.parentId, galleryCat.id, 'cards must be in the gallery category');
-    assert.equal(byName('📝┃verification').parentId, verificationCat.id, 'verification must have moved into the verification category');
-    assert.equal(byName('👋┃onboarding').parentId, verificationCat.id, 'onboarding must be in the verification category');
+    assert.ok(galleryCat, 'gallery category must be created for the missing gallery channels');
+    assert.equal(byName('🎴┃sfa-cards').parentId, galleryCat.id, 'created cards channel goes in the gallery category');
+    assert.ok(!byName('✅ VERIFICATION'), 'the deleted VERIFICATION category must not be recreated');
+    assert.ok(!byName('🤖 HORNET'), 'the deleted HORNET bot category must not be recreated');
+    assert.ok(byName('HORNET'), "the owner's HORNET category must not be deleted");
+    assert.equal(byName('🐝┃hornet-logs').parentId, hornet.id, 'logs must stay where the admin put it');
+    assert.equal(byName('📝┃verification').parentId, hornet.id, 'verification channel must not be moved');
+    assert.ok(!byName('🗺️┃server-map'), 'server-map must NOT be created by /setup');
     assert.ok(!byName('🤝┃how-to-join'), 'how-to-join must NOT be created by /setup');
-    assert.ok(!byName('HORNET'), 'the old HORNET category must have been deleted once empty');
+    assert.ok(!byName('👋┃onboarding'), 'verification channels belong to /verification setup, not /setup');
     const embed = replies[0]?.embeds?.[0];
     assert.ok(embed && /HORNET Setup Complete/.test(embed.data.title), 'setup must report completion');
+    const notSet = embed.data.fields.find(f => /Not Set/.test(f.name));
+    assert.ok(notSet && /servermap_channel/.test(notSet.value),
+        'unset server-map must be reported with its option name');
+
+    // Picking the logs channel explicitly is remembered, not moved.
+    await run({ logs_channel: logs });
+    assert.equal(byName('🐝┃hornet-logs').parentId, hornet.id, 'picked logs channel must not be moved');
 });

@@ -10,7 +10,6 @@ const { COLORS } = require("../../config/constants");
 const { getSettings, updateSetting } = require("../../config/configLoader");
 const {
     CHANNEL_NAMES,
-    SetupPermissionError,
     rememberPickedChannel,
     resolveChannel
 } = require("../../services/guildSetup");
@@ -143,7 +142,7 @@ module.exports = {
 
         .setName("servermap")
 
-        .setDescription("Create or update the server map channel")
+        .setDescription("Post or update the server map in a channel you pick")
 
         .setDefaultMemberPermissions(
             PermissionFlagsBits.Administrator
@@ -169,21 +168,23 @@ module.exports = {
             });
         }
 
-        // A picked channel wins; otherwise the saved server-map
-        // channel (stored ID, then canonical name, then created
-        // under the CLAN category).
+        // A picked channel wins and is remembered; otherwise the
+        // saved server-map channel (stored ID, then canonical
+        // name). The map channel is never created automatically —
+        // with none picked or found, tell the admin to pick one.
         let target = interaction.options.getChannel("channel");
-        try {
-            if (target) {
-                await rememberPickedChannel(guild, "serverMap", target);
-            } else {
-                ({ channel: target } = await resolveChannel(guild, "serverMap"));
-            }
-        } catch (err) {
-            if (err instanceof SetupPermissionError) {
-                return interaction.editReply({ content: err.message });
-            }
-            throw err;
+        if (target) {
+            await rememberPickedChannel(guild, "serverMap", target);
+        } else {
+            const resolved = await resolveChannel(
+                guild, "serverMap", { create: false }
+            ).catch(() => null);
+            target = resolved?.channel || null;
+        }
+        if (!target) {
+            return interaction.editReply({
+                content: "📌 No server-map channel is set. Run `/servermap` again and pick your existing channel with the `channel` option — I won't create one."
+            });
         }
 
         const embed = buildServerMapEmbed(guild);

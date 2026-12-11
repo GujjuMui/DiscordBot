@@ -8,29 +8,35 @@ const {
 
 const { COLORS } = require("../../config/constants");
 const {
-    CATEGORY_NAMES,
     CHANNEL_NAMES,
     ROLE_DEFS,
     ROLE_GROUPS,
     MANAGE_CHANNELS_MESSAGE,
     MANAGE_ROLES_MESSAGE,
-    spacedMutation,
-    ensureCategory,
-    cleanupLegacyCategory,
+    rememberPickedChannel,
     applyVisibility,
     resolveChannel,
     resolveRole,
     resolveGroupedRole
 } = require("../../services/guildSetup");
 
-// One representative channel key per category group, so /setup can
-// make sure every category exists before building inside it.
-const CATEGORY_KEYS = {
-    gallery: "cards",
-    verification: "verification",
-    clan: "tryout",
-    bot: "logs"
-};
+// Channels /setup manages, each with the option the admin uses to
+// designate an existing channel. Gallery/clan channels are created
+// (under their group category) only when missing entirely — a
+// fresh-server bootstrap. Logs and server-map are picked-only:
+// never created, never moved; with none picked or found, /setup
+// reports them as not set instead of making one. The verification
+// channels belong to /verification setup + config, and tryout /
+// how-to-join to /clan — /setup never touches them, and it never
+// moves or deletes any existing channel or category.
+const SETUP_CHANNELS = [
+    { key: "cards", option: "cards_channel" },
+    { key: "arts", option: "arts_channel" },
+    { key: "links", option: "links_channel" },
+    { key: "tournaments", option: "tournaments_channel" },
+    { key: "logs", option: "logs_channel", pickedOnly: true },
+    { key: "serverMap", option: "servermap_channel", pickedOnly: true }
+];
 
 const logger = require("../../utils/logger");
 
@@ -44,6 +50,48 @@ module.exports = {
 
         .setDefaultMemberPermissions(
             PermissionFlagsBits.Administrator
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("cards_channel")
+                .setDescription("Existing channel for SFA cards (created only if none exists)")
+                .addChannelTypes(ChannelType.GuildText)
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("arts_channel")
+                .setDescription("Existing channel for SFA arts (created only if none exists)")
+                .addChannelTypes(ChannelType.GuildText)
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("links_channel")
+                .setDescription("Existing channel for content links (created only if none exists)")
+                .addChannelTypes(ChannelType.GuildText)
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("tournaments_channel")
+                .setDescription("Existing tournaments channel (created only if none exists)")
+                .addChannelTypes(ChannelType.GuildText)
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("logs_channel")
+                .setDescription("Existing channel for HORNET logs (never created automatically)")
+                .addChannelTypes(ChannelType.GuildText)
+        )
+
+        .addChannelOption(option =>
+            option
+                .setName("servermap_channel")
+                .setDescription("Existing channel for the server map (never created automatically)")
+                .addChannelTypes(ChannelType.GuildText)
         ),
 
     async execute(interaction) {
@@ -67,77 +115,40 @@ module.exports = {
         const created = [];
         const existing = [];
         const failed = [];
-
-        // -----------------------------
-        // Categories
-        // -----------------------------
-        // One category per thing the bot manages — gallery, verification,
-        // clan and bot — instead of a single HORNET category. Each is
-        // created if it does not exist yet.
-
-        for (const [group, name] of Object.entries(CATEGORY_NAMES)) {
-            const key = CATEGORY_KEYS[group];
-            const found = guild.channels.cache.find(
-                c => c.type === ChannelType.GuildCategory && c.name === name
-            );
-            if (found) {
-                existing.push(`📁 ${name}`);
-                continue;
-            }
-            try {
-                await ensureCategory(guild, key);
-                created.push(`📁 ${name}`);
-            } catch (err) {
-                failed.push(`📁 ${name} — ${err.message}`);
-            }
-        }
+        const notSet = [];
 
         // -----------------------------
         // Channels
         // -----------------------------
-        // Every channel the bot needs, resolved through the shared
-        // resolver: a stored ID or a channel with the canonical name
-        // is reused (and remembered), otherwise it is created under
-        // its group category. Existing channels are re-parented into
-        // their group category when they sit elsewhere (e.g. left
-        // over from the old single HORNET category).
-        //
-        // The how-to-join and tryout channels are NOT built here —
-        // both are existing channels the admin designates (see
-        // /clan setup and /clan tryout-channel); /setup never
-        // creates them, so it cannot spawn a duplicate next to the
-        // server's real one.
+        // A channel picked with an option wins and is remembered.
+        // Otherwise the shared resolver adopts a stored ID or a
+        // canonical-name channel exactly where it sits — nothing
+        // is ever moved. Only missing gallery/clan channels are
+        // created (with their category); picked-only channels
+        // (logs, server-map) are reported as not set instead.
 
-        for (const key of Object.keys(CHANNEL_NAMES).filter(
-            k => k !== "howToJoin" && k !== "tryout"
-        )) {
+        for (const { key, option, pickedOnly } of SETUP_CHANNELS) {
             const name = CHANNEL_NAMES[key];
+            const picked = interaction.options.getChannel(option);
             try {
-                const { channel, created: wasCreated } =
-                    await resolveChannel(guild, key);
-                if (wasCreated) {
+                if (picked) {
+                    await rememberPickedChannel(guild, key, picked);
+                    existing.push(`${picked} (${name})`);
+                    continue;
+                }
+                const resolved = await resolveChannel(guild, key);
+                if (!resolved) {
+                    notSet.push(
+                        `#${name} — pick one with the \`${option}\` option`
+                    );
+                } else if (resolved.created) {
                     created.push(`#${name}`);
                 } else {
-                    const category = await ensureCategory(guild, key);
-                    if (channel.parentId !== category.id
-                        && typeof channel.setParent === "function") {
-                        await spacedMutation(
-                            () => channel.setParent(category.id)
-                        ).catch(() => {});
-                    }
                     existing.push(`#${name}`);
                 }
             } catch (err) {
                 failed.push(`#${name} — ${err.message}`);
             }
-        }
-
-        // The old single HORNET category, left over from before v1.8:
-        // delete it only if it ended up empty after the moves above.
-        // A category that still holds any channel is left alone.
-        const legacyRemoved = await cleanupLegacyCategory(guild).catch(() => false);
-        if (legacyRemoved) {
-            created.push("🗑️ Old HORNET category removed (was empty)");
         }
 
         // -----------------------------
@@ -179,11 +190,10 @@ module.exports = {
         // -----------------------------
         // Visibility
         // -----------------------------
-        // Unverified members (@everyone, no roles) see only the
-        // VERIFICATION category; the Member role opens the other
-        // managed categories, and the bot's own role is always
-        // allowed. Runs on every /setup, including re-runs, so
-        // existing categories get the overwrites too.
+        // The bot-made gallery/clan categories (when they exist)
+        // hide from @everyone; the Member role opens them, and
+        // the bot's own role is always allowed. No other category
+        // is touched.
         try {
             await applyVisibility(guild);
         } catch (err) {
@@ -227,6 +237,13 @@ module.exports = {
                 }
 
             );
+
+        if (notSet.length) {
+            embed.addFields({
+                name: "📌 Not Set (pick a channel)",
+                value: notSet.join("\n")
+            });
+        }
 
         if (failed.length) {
             embed.addFields({

@@ -5,9 +5,11 @@
 // NOT in .env), so they can be edited without touching code. A fresh
 // server does NOT need guild.json at all: services/guildSetup.js
 // resolves every channel/role — stored ID first, then the canonical
-// name, then it creates it under the HORNET category and remembers
-// the ID in MongoDB (BotSettings) — so /setup, /verification setup
-// and /selfroles setup all work from a bare server. The BotSettings
+// name; gallery/clan channels and roles are created when missing,
+// picked-only channels (server map, logs, verification set,
+// self-roles, ...) are designated by the admin with a command
+// option and never created or moved. Resolved IDs are remembered
+// in MongoDB (BotSettings). The BotSettings
 // collection can override these per guild at runtime via
 // config/configLoader.js — see getSettings().
 //

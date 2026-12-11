@@ -72,7 +72,7 @@ module.exports = {
                 .addChannelOption(option =>
                     option
                         .setName("channel")
-                        .setDescription("Channel to post the self role panel in (created automatically if not given)")
+                        .setDescription("Existing channel to post the self role panel in (never created automatically)")
                         .addChannelTypes(ChannelType.GuildText)
                 )
 
@@ -429,31 +429,28 @@ module.exports = {
 
         if (subcommand === "setup") {
 
-            // Picked channel wins; otherwise the channel is resolved
-            // (stored ID, then canonical name, then created under the
-            // HORNET category — the same auto-create /verification
-            // got in v1.5).
+            // Picked channel wins and is remembered; otherwise the
+            // saved self-roles channel (stored ID, then canonical
+            // name). Never created or moved automatically — with
+            // none picked or found, tell the admin to pick one.
             let channel;
             const pickedChannel =
                 interaction.options.getChannel("channel");
-            try {
-                if (pickedChannel) {
-                    channel = pickedChannel;
-                    await rememberPickedChannel(
-                        interaction.guild, "selfRoles", pickedChannel
-                    );
-                } else {
-                    ({ channel } = await resolveSelfRolesChannel(
-                        interaction.guild
-                    ));
-                }
-            } catch (err) {
-                if (err instanceof SetupPermissionError) {
-                    return interaction.editReply({
-                        content: err.message
-                    });
-                }
-                throw err;
+            if (pickedChannel) {
+                channel = pickedChannel;
+                await rememberPickedChannel(
+                    interaction.guild, "selfRoles", pickedChannel
+                );
+            } else {
+                const resolved = await resolveSelfRolesChannel(
+                    interaction.guild
+                ).catch(() => null);
+                channel = resolved?.channel || null;
+            }
+            if (!channel) {
+                return interaction.editReply({
+                    content: "📌 No self-roles channel is set. Run `/selfroles setup` again and pick your existing channel with the `channel` option — I won't create one."
+                });
             }
 
             // Make sure every colour role exists first — created
@@ -574,18 +571,15 @@ module.exports = {
             await interaction.guild.channels.fetch(saved.channelId)
                 .catch(() => null);
         if (!channel) {
-            try {
-                ({ channel } = await resolveSelfRolesChannel(
-                    interaction.guild
-                ));
-            } catch (err) {
-                if (err instanceof SetupPermissionError) {
-                    return interaction.editReply({
-                        content: err.message
-                    });
-                }
-                throw err;
-            }
+            const resolved = await resolveSelfRolesChannel(
+                interaction.guild
+            ).catch(() => null);
+            channel = resolved?.channel || null;
+        }
+        if (!channel) {
+            return interaction.editReply({
+                content: "📌 The self-roles channel is gone. Run `/selfroles setup` and pick your existing channel with the `channel` option — I won't create one."
+            });
         }
 
         const groupIds = await getSelfRoleGroupIds(interaction.guild);
