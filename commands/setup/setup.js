@@ -101,11 +101,15 @@ module.exports = {
         // their group category when they sit elsewhere (e.g. left
         // over from the old single HORNET category).
         //
-        // The how-to-join channel is NOT built here — it is optional.
-        // It is only used when it already exists (see /clan setup);
-        // /setup never creates it.
+        // The how-to-join and tryout channels are NOT built here —
+        // both are existing channels the admin designates (see
+        // /clan setup and /clan tryout-channel); /setup never
+        // creates them, so it cannot spawn a duplicate next to the
+        // server's real one.
 
-        for (const key of Object.keys(CHANNEL_NAMES).filter(k => k !== "howToJoin")) {
+        for (const key of Object.keys(CHANNEL_NAMES).filter(
+            k => k !== "howToJoin" && k !== "tryout"
+        )) {
             const name = CHANNEL_NAMES[key];
             try {
                 const { channel, created: wasCreated } =

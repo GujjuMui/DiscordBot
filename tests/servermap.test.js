@@ -219,7 +219,7 @@ test('/clan setup with no how-to-join posts the panel in the current channel and
     const interaction = {
         guild,
         channel: currentChannel,
-        options: { getChannel: () => null },
+        options: { getSubcommand: () => 'setup', getChannel: () => null },
         reply: async msg => { replies.push(msg); }
     };
     await clan.execute(interaction);
@@ -228,6 +228,10 @@ test('/clan setup with no how-to-join posts the panel in the current channel and
     assert.ok(currentChannel.sent.embeds, 'the panel embed must be posted');
     assert.ok(![...guild._channels.values()].some(c => c.name === '🤝┃how-to-join'),
         'no how-to-join channel may be created');
+    assert.ok(![...guild._channels.values()].some(c => c.name === '🏅┃tryouts'),
+        'no tryout channel may be created — the admin picks an existing one');
     assert.ok(replies.some(r => /Clan join panel created/.test(r.content)),
         `expected the panel-created reply, got ${JSON.stringify(replies)}`);
+    assert.ok(replies.some(r => /No tryout channel is set/.test(r.content)),
+        `expected the no-tryout-channel warning, got ${JSON.stringify(replies)}`);
 });

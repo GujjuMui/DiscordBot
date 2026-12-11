@@ -37,9 +37,40 @@ module.exports = {
                         .setDescription("Channel to post the clan join panel in (posts here if not given)")
                         .addChannelTypes(ChannelType.GuildText)
                 )
+                .addChannelOption(option =>
+                    option
+                        .setName("tryout_channel")
+                        .setDescription("Existing channel where tryout applications are posted")
+                        .addChannelTypes(ChannelType.GuildText)
+                )
+        )
+
+        .addSubcommand(sub =>
+            sub
+                .setName("tryout-channel")
+                .setDescription("Pick the existing channel where tryout applications are posted")
+                .addChannelOption(option =>
+                    option
+                        .setName("channel")
+                        .setDescription("The tryout channel (applications post here, no new channel is made)")
+                        .setRequired(true)
+                        .addChannelTypes(ChannelType.GuildText)
+                )
         ),
 
     async execute(interaction) {
+
+        // The tryout channel is always an existing channel the
+        // admin picks — the bot never creates one. Picking it here
+        // just remembers it; applications then post there.
+        if (interaction.options.getSubcommand() === "tryout-channel") {
+            const picked = interaction.options.getChannel("channel");
+            await rememberPickedChannel(interaction.guild, "tryout", picked);
+            return interaction.reply({
+                content: `✅ Tryout applications will now post in ${picked}.`,
+                flags: MessageFlags.Ephemeral
+            });
+        }
 
         // Clan branding (embed image) is a Discord CDN URL the user
         // uploaded — it cannot be created. A missing one simply
@@ -126,9 +157,30 @@ Basically clan tryouts are the process where we check the player is capable of j
 
         });
 
+        // Tryout applications post in the channel the admin picks
+        // here (remembered for every later application) or in the
+        // one already picked / found by name. A tryout channel is
+        // never created — with none picked, applications have
+        // nowhere to post, so say so instead of making one.
+        let tryoutChannel = interaction.options.getChannel("tryout_channel");
+        if (tryoutChannel) {
+            await rememberPickedChannel(
+                interaction.guild, "tryout", tryoutChannel
+            );
+        } else {
+            const resolved = await resolveChannel(
+                interaction.guild, "tryout", { create: false }
+            ).catch(() => null);
+            tryoutChannel = resolved?.channel || null;
+        }
+
+        const tryoutLine = tryoutChannel
+            ? `\n🏅 Tryout applications will post in ${tryoutChannel}.`
+            : "\n⚠️ No tryout channel is set, so applications won't post anywhere. Run `/clan tryout-channel` and pick your existing tryout channel.";
+
         await interaction.reply({
 
-            content: "✅" + " Clan join panel created.",
+            content: "✅" + " Clan join panel created." + tryoutLine,
 
             flags: MessageFlags.Ephemeral
 

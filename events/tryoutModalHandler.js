@@ -71,7 +71,7 @@ if (!/^\d+$/.test(gameId)) {
 
 await interaction.member.roles.add(pendingRole);
 
-    await createTryoutPost(
+    const posted = await createTryoutPost(
 
         interaction.guild,
 
@@ -127,7 +127,9 @@ await interaction.member.roles.add(pendingRole);
 
     await interaction.editReply({
 
-        content: "✅" + " Your tryout application has been submitted successfully!",
+        content: posted
+            ? "✅" + " Your tryout application has been submitted successfully!"
+            : "⚠️ Your application was received, but no tryout channel is set up yet, so it could not be posted. Please tell an admin to run `/clan tryout-channel`.",
 
     });
 

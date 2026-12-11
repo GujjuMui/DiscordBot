@@ -17,17 +17,28 @@ module.exports = async (
     gameId
 ) => {
 
-    // The tryouts channel is resolved (stored ID, then canonical
-    // name, then created under HORNET). A failure to resolve it
-    // (e.g. no Manage Channels) keeps the old silent no-op: the
-    // application itself already succeeded.
+    // The tryouts channel is the existing channel an admin picked
+    // with /clan setup (tryout_channel) or /clan tryout-channel —
+    // resolved by stored ID, then canonical name, and NEVER
+    // created. With none picked there is nowhere to post: warn in
+    // the logs and report false so the applicant is told, instead
+    // of spawning a duplicate channel next to the real one.
     let channel;
     try {
-        ({ channel } = await resolveChannel(guild, "tryout"));
+        const resolved = await resolveChannel(
+            guild, "tryout", { create: false }
+        );
+        channel = resolved?.channel || null;
     } catch {
-        return;
+        channel = null;
     }
-    if (!channel) return;
+    if (!channel) {
+        console.warn(
+            `[tryout] No tryout channel set for guild ${guild.id} — ` +
+            "application not posted. Pick one with /clan tryout-channel."
+        );
+        return false;
+    }
 
     const embed = new EmbedBuilder()
         .setColor(COLORS.BRAND)
@@ -91,5 +102,7 @@ Good luck!`
         components: [row]
 
     });
+
+    return true;
 
 };
