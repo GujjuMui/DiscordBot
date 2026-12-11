@@ -220,10 +220,10 @@ async function mergedSettings(guild) {
 }
 
 async function storedChannelValue(guild, key) {
-    const fromStatic = settings.channels?.[key];
-    if (fromStatic) return fromStatic;
     const merged = await mergedSettings(guild);
     if (merged?.channels?.[key]) return merged.channels[key];
+    const fromStatic = settings.channels?.[key];
+    if (fromStatic) return fromStatic;
     // A channel picked with a slash-command channel option (e.g. a
     // verification channel whose name is not the canonical one) is
     // remembered in extras, so the name-based settings value is never
@@ -232,24 +232,19 @@ async function storedChannelValue(guild, key) {
 }
 
 async function storedRoleValue(guild, key) {
-    const fromStatic = settings.roles?.[key];
-    if (fromStatic) return fromStatic;
     const merged = await mergedSettings(guild);
-    return merged?.roles?.[key] || "";
+    return merged?.roles?.[key] || settings.roles?.[key] || "";
 }
 
 async function storedGroupedRoleValue(guild, group, sub) {
-    const fromStatic = settings.roles?.[group]?.[sub];
-    if (fromStatic) return fromStatic;
     const merged = await mergedSettings(guild);
-    return merged?.roles?.[group]?.[sub] || "";
+    return merged?.roles?.[group]?.[sub]
+        || settings.roles?.[group]?.[sub] || "";
 }
 
 async function storedSelfRolesChannel(guild) {
-    const fromStatic = settings.selfRoles?.channel;
-    if (fromStatic) return fromStatic;
     const merged = await mergedSettings(guild);
-    return merged?.selfRoles?.channel || "";
+    return merged?.selfRoles?.channel || settings.selfRoles?.channel || "";
 }
 
 // ---- persistence (BotSettings + in-memory static settings) ----
@@ -266,18 +261,14 @@ async function persistChannel(guild, key, channel) {
         }
         return;
     }
-    settings.channels[key] = id;
     await updateSetting(guild.id, "channels", key, id);
 }
 
 async function persistRole(guild, key, id) {
-    settings.roles[key] = id;
     await updateSetting(guild.id, "roles", key, id);
 }
 
 async function persistGroupedRole(guild, group, sub, id) {
-    if (!settings.roles[group]) settings.roles[group] = {};
-    settings.roles[group][sub] = id;
     // Nested maps cannot round-trip through BotSettings.roles (a flat
     // Map of String), so the three groups travel as one JSON blob in
     // extras.roleGroups — getSettings() unflattens it back.
@@ -292,7 +283,6 @@ async function persistGroupedRole(guild, group, sub, id) {
 }
 
 async function persistSelfRolesChannel(guild, id) {
-    settings.selfRoles.channel = id;
     await updateSetting(guild.id, "channels", "selfRolesChannel", id);
 }
 

@@ -119,7 +119,7 @@ async function updateSetting(guildId, category, key, value) {
         await BotSettingsRepository.findOneAndUpdate(
             { guildId },
             { $set: { [updateField]: value } },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: "after" }
         );
         invalidate(guildId);
         return true;
