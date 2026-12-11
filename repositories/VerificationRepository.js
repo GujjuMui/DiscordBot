@@ -13,6 +13,7 @@ const VERIFICATION_FIELDS = Object.freeze([
     "guideChannelId",
     "supportChannelId",
     "onboardingChannelId",
+    "welcomeChannelId",
     "customFooter",
     "accentColor"
 ]);

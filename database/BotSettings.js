@@ -15,6 +15,10 @@ const verificationSchema = new mongoose.Schema({
     guideChannelId: { type: String, default: "" },
     supportChannelId: { type: String, default: "" },
     onboardingChannelId: { type: String, default: "" },
+    // Where the post-verification welcome message is sent — an
+    // existing channel the admin picks (e.g. general chat), never
+    // a channel the bot creates.
+    welcomeChannelId: { type: String, default: "" },
     customFooter: { type: String, default: "" },
     accentColor: { type: String, default: "" }
 }, { _id: false, default: {} });

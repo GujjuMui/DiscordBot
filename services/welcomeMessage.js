@@ -3,15 +3,18 @@
 // Shared by the direct-grant Verify button flow
 // (events/verificationButtonHandler.js) and the legacy modal flow
 // (events/verificationModalHandler.js), so a verified member gets
-// exactly one welcome in the guild's welcome channel.
+// exactly one welcome.
 //
-// The channel is resolved (stored ID, then canonical name, then
-// created under HORNET) — never hardcoded. The Server Map button
-// links the resolved server-map channel; the second button links
-// the how-to-join channel when one exists, labelled generically
-// ("How to Join") — no server-specific clan text. A failure to
-// resolve or send returns false and never throws, so a welcome
-// failure can never undo a successful verification.
+// The channel is the existing one an admin picked with
+// /verification config (welcome_channel — e.g. the server's
+// general chat), else an existing 🎀┃welcome channel. It is
+// NEVER created: the welcome belongs in a channel the server
+// already uses, not a separate one the bot spawns. The Server
+// Map button links the resolved server-map channel; the second
+// button links the how-to-join channel when one exists, labelled
+// generically ("How to Join") — no server-specific clan text. A
+// failure to resolve or send returns false and never throws, so
+// a welcome failure can never undo a successful verification.
 const {
     EmbedBuilder,
     ActionRowBuilder,
@@ -32,12 +35,21 @@ async function postVerificationWelcome(guild, member) {
 
     let welcomeChannel = null;
     try {
-        ({ channel: welcomeChannel } = await resolveChannel(guild, "welcome"));
+        const resolved = await resolveChannel(
+            guild, "welcome", { create: false }
+        );
+        welcomeChannel = resolved?.channel || null;
     } catch (err) {
         console.error("[welcomeMessage] Failed to resolve welcome channel:", err.message);
         return false;
     }
-    if (!welcomeChannel) return false;
+    if (!welcomeChannel) {
+        console.warn(
+            `[welcomeMessage] No welcome channel set for guild ${guild.id} — ` +
+            "welcome not sent. Pick one with /verification config welcome_channel."
+        );
+        return false;
+    }
 
     const serverMapId = await (async () => {
         try {

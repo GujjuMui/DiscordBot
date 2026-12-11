@@ -289,7 +289,7 @@ test('/verification exposes setup + config with every override option', () => {
     assert.ok(subs.setup);
     assert.ok(subs.config);
     const configOptions = subs.config.options.map(o => o.name);
-    for (const name of ['verified_role', 'onboarding_channel', 'rules_channel', 'verification_channel', 'guide_channel', 'support_channel', 'custom_footer', 'accent_color']) {
+    for (const name of ['verified_role', 'onboarding_channel', 'rules_channel', 'verification_channel', 'guide_channel', 'support_channel', 'welcome_channel', 'custom_footer', 'accent_color']) {
         assert.ok(configOptions.includes(name), `config must offer ${name}`);
     }
 });

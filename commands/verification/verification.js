@@ -8,8 +8,10 @@
 //                           guildId. Admin only.
 //   /verification config  — override the auto-detected settings
 //                           without touching code: verified role,
-//                           any of the 5 channels, custom footer,
-//                           accent colour. Admin only.
+//                           any of the 5 channels, the welcome
+//                           channel (where the post-verification
+//                           welcome is sent, e.g. general chat),
+//                           custom footer, accent colour. Admin only.
 //
 // Nothing here names a server, a channel ID or a role ID — every
 // value comes from interaction.guild or the guild's saved config.
@@ -21,7 +23,10 @@ const {
     ChannelType
 } = require("discord.js");
 
-const { SetupPermissionError } = require("../../services/guildSetup");
+const {
+    SetupPermissionError,
+    rememberPickedChannel
+} = require("../../services/guildSetup");
 const {
     setupVerificationChannels,
     postVerificationMessages,
@@ -39,6 +44,7 @@ function channelSummary(config) {
         line("📖 Guide", config.guideChannelId),
         line("💬 Support", config.supportChannelId),
         line("👋 Onboarding", config.onboardingChannelId),
+        line("🐝 Welcome", config.welcomeChannelId),
         `Category: ${config.welcomeCategoryId ? `<#${config.welcomeCategoryId}>` : "not set"}`,
         `Verified role: ${config.verifiedRoleId ? `<@&${config.verifiedRoleId}>` : "not set (falls back to the Member role)"}`,
         `Footer: ${config.customFooter || "(server name)"}`,
@@ -98,6 +104,12 @@ module.exports = {
                     option
                         .setName("support_channel")
                         .setDescription("Override the auto-detected support channel")
+                        .addChannelTypes(ChannelType.GuildText)
+                )
+                .addChannelOption(option =>
+                    option
+                        .setName("welcome_channel")
+                        .setDescription("Channel where the welcome message is sent after verification, e.g. general chat")
                         .addChannelTypes(ChannelType.GuildText)
                 )
                 .addStringOption(option =>
@@ -208,11 +220,25 @@ async function runConfig(interaction, guild) {
             ["rules_channel", "rulesChannelId"],
             ["verification_channel", "verificationChannelId"],
             ["guide_channel", "guideChannelId"],
-            ["support_channel", "supportChannelId"]
+            ["support_channel", "supportChannelId"],
+            ["welcome_channel", "welcomeChannelId"]
         ];
         for (const [optionName, field] of channelOptions) {
             const channel = interaction.options.getChannel(optionName);
             if (channel) patch[field] = channel.id;
+        }
+
+        // The welcome message resolves its channel through the
+        // shared resolver (channels.welcome), so remember the pick
+        // there too — that is what sends the welcome to general
+        // chat instead of a separate welcome channel.
+        const welcomeChannel = interaction.options.getChannel("welcome_channel");
+        if (welcomeChannel) {
+            await rememberPickedChannel(guild, "welcome", welcomeChannel)
+                .catch(err => console.error(
+                    "[verification config] Failed to remember welcome channel:",
+                    err.message
+                ));
         }
 
         const customFooter = interaction.options.getString("custom_footer");
