@@ -9,6 +9,10 @@
 // or a deploy. Returns a Map keyed by command name.
 const fs = require("fs");
 const path = require("path");
+const {
+    InteractionContextType,
+    ApplicationIntegrationType
+} = require("discord.js");
 
 function isFeatureEnabled(config, cmdName) {
     const features = config?.features || {};
@@ -54,6 +58,19 @@ function loadCommands(commandsRoot, config) {
             }
             const cmdName = command.data.name;
             if (!isFeatureEnabled(config, cmdName)) continue;
+            // Guild-only by default: a command that does not
+            // declare its own contexts must not be reachable in
+            // DMs or as a user-installed app, where guild
+            // permission defaults do not apply. Commands that
+            // deliberately opt into more (e.g. /sync) keep theirs.
+            if (command.data.contexts === undefined) {
+                command.data.setContexts(InteractionContextType.Guild);
+            }
+            if (command.data.integration_types === undefined) {
+                command.data.setIntegrationTypes(
+                    ApplicationIntegrationType.GuildInstall
+                );
+            }
             if (commandMap.has(cmdName)) {
                 console.log(`⚠️ Duplicate command name "${cmdName}" found in ${file}. Skipping.`);
                 continue;

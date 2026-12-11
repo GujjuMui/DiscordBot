@@ -131,7 +131,13 @@ module.exports = {
             }
 
             try {
-                await channel.send(`${user} ${message}`);
+                // Only the target user is pinged — @everyone in
+                // the message text must not turn into 1000
+                // everyone-pings.
+                await channel.send({
+                    content: `${user} ${message}`,
+                    allowedMentions: { users: [user.id] }
+                });
                 sent++;
                 consecutive429 = 0;
             } catch (err) {

@@ -7,6 +7,7 @@ const {
 
 const owner = require("../../config/owner");
 const settings = require("../../config/settings");
+const assertGrantable = require("../../utils/assertGrantable");
 
 const SelfRoleMessageRepository = require("../../repositories/SelfRoleMessageRepository");
 
@@ -309,6 +310,15 @@ module.exports = {
         if (subcommand === "faction-add" || subcommand === "ping-add") {
             const isFaction = subcommand === "faction-add";
             const role = interaction.options.getRole("role");
+            // Panel roles are self-granted by anyone who picks
+            // them — a privileged role must never land on the
+            // panel, even by a mistaken pick.
+            const grantError = assertGrantable(interaction.guild, role);
+            if (grantError) {
+                return interaction.editReply({
+                    content: `❌ ${role} cannot be a self-role: ${grantError}`
+                });
+            }
             const description = interaction.options.getString("description");
             const emoji = interaction.options.getString("emoji");
             const image = interaction.options.getString("image");

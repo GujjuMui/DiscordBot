@@ -1,6 +1,7 @@
 const ArtRepository = require("../repositories/ArtRepository");
 const { MessageFlags } = require("discord.js");
 const settings = require("../config/settings");
+const checkAdminPermission = require("../utils/checkAdminPermission");
 
 module.exports = async interaction => {
     if (!interaction.isButton()) return false;
@@ -18,6 +19,10 @@ module.exports = async interaction => {
         });
         return true;
     }
+
+    // Re-check admin rights at confirm time, not just when
+    // /deleteart produced the button.
+    if (!(await checkAdminPermission(interaction))) return true;
 
     const match = interaction.message.content.match(/ART-?\d+/);
     if (!match) {

@@ -46,7 +46,7 @@ test('connection failure retains the failure message and exit status', async () 
     await db.connect();
     assert.deepEqual(db.calls, [db.uri]);
     assert.ok(db.errors.some(args => args[0] === '❌ MongoDB Connection Failed'));
-    assert.ok(db.errors.some(args => args[0] === failure));
+    assert.ok(db.errors.some(args => String(args[0]).includes('test connection failure')));
     assert.deepEqual(db.exits, [1]);
     assert.ok(!db.logs.some(args => args[0] === '✅ Connected to MongoDB'));
 });

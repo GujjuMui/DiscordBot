@@ -33,7 +33,13 @@ module.exports = {
             const attachment = interaction.options.getAttachment("attachment");
 
             const files = attachment ? [attachment.url] : [];
-            await interaction.channel.send({ content: message, files });
+            // User/role pings work, but the bot must not become a
+            // way to ping @everyone/@here without MentionEveryone.
+            await interaction.channel.send({
+                content: message,
+                files,
+                allowedMentions: { parse: ["users", "roles"] }
+            });
             await interaction.editReply({ content: "✅ Message sent successfully." });
         } catch (error) {
             await interaction.editReply({ content: `❌ Failed to send message: ${error.message}` });

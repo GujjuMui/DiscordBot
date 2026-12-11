@@ -14,6 +14,7 @@ const {
     ROLE_GROUPS,
     MANAGE_CHANNELS_MESSAGE,
     MANAGE_ROLES_MESSAGE,
+    spacedMutation,
     ensureCategory,
     cleanupLegacyCategory,
     applyVisibility,
@@ -120,7 +121,9 @@ module.exports = {
                     const category = await ensureCategory(guild, key);
                     if (channel.parentId !== category.id
                         && typeof channel.setParent === "function") {
-                        await channel.setParent(category.id).catch(() => {});
+                        await spacedMutation(
+                            () => channel.setParent(category.id)
+                        ).catch(() => {});
                     }
                     existing.push(`#${name}`);
                 }

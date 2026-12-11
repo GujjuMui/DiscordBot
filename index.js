@@ -113,6 +113,9 @@ client.on("rateLimit", info => {
 });
 
 client.on(Events.GuildMemberAdd, async member => {
+    // Same allowlist as interactions: in an unauthorized guild
+    // the bot stays silent instead of posting onboarding embeds.
+    if (!checkGuildAuth.isGuildAllowed(member.guild?.id)) return;
     try {
         await require("./events/memberJoinHandler")(member);
     } catch (err) {
@@ -123,6 +126,7 @@ client.on(Events.GuildMemberAdd, async member => {
 });
 
 client.on(Events.MessageCreate, async message => {
+    if (!checkGuildAuth.isGuildAllowed(message.guild?.id)) return;
     try {
         await require("./events/messageCreate")(message);
     } catch (err) {

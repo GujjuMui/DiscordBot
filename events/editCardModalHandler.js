@@ -2,6 +2,7 @@ const CardRepository = require("../repositories/CardRepository");
 const updateCardMessage = require("../utils/updateCardMessage");
 const logger = require("../utils/logger");
 const { MessageFlags } = require("discord.js");
+const checkPermission = require("../utils/checkPermission");
 
 // Same table-driven shape as editArtModalHandler. The image modal
 // (edit_card_image_modal, opened by the "Edit Image" button) was
@@ -51,6 +52,12 @@ module.exports = async (interaction) => {
 
     const action = MODAL_ACTIONS.get(interaction.customId);
     if (!action) return false;
+
+    // Re-check authorization here, not just in the command that
+    // produced the button/modal: trust can be revoked while the
+    // message lingers, and a future non-ephemeral producer must
+    // not expose unauthenticated edits.
+    if (!(await checkPermission(interaction))) return true;
 
     await interaction.deferReply({
         flags: MessageFlags.Ephemeral

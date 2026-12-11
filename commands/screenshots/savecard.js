@@ -71,14 +71,6 @@ module.exports = {
             .map(tag => tag.trim())
             .filter(Boolean);
 
-        const cardId = await generateCardId();
-
-        const imageFile = await saveImage(
-            image,
-            "cards",
-            cardId
-        );
-
         const channel = interaction.guild.channels.cache.find(
             c => c.name === settings.channels.cards
         );
@@ -90,19 +82,37 @@ module.exports = {
                 });
         }
 
-        const card = await CardRepository.create({
+        // Generate + upload + create, retrying with a fresh ID if
+        // the generated one collides with an existing card (the
+        // ID counter can lag behind the collection after a move).
+        let card = null;
+        for (let attempt = 0; attempt < 3 && !card; attempt++) {
+            const cardId = await generateCardId();
 
-                cardId,
-                cardName: name,
-                character,
-                category: interaction.options.getString("category"),
-                tags,
-                imageFile,
+            const imageFile = await saveImage(
+                image,
+                "cards",
+                cardId
+            );
 
-                uploader: interaction.user.username,
-                uploaderId: interaction.user.id
+            try {
+                card = await CardRepository.create({
 
-                });
+                        cardId,
+                        cardName: name,
+                        character,
+                        category: interaction.options.getString("category"),
+                        tags,
+                        imageFile,
+
+                        uploader: interaction.user.username,
+                        uploaderId: interaction.user.id
+
+                        });
+            } catch (err) {
+                if (err.code !== 11000 || attempt === 2) throw err;
+            }
+        }
 
 const { embed, files } = createCardEmbed(card, 0, 1);
 

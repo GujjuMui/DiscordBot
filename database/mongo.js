@@ -13,7 +13,11 @@ async function connectMongo() {
         console.log("✅" + " Connected to MongoDB");
     } catch (err) {
         console.error("❌" + " MongoDB Connection Failed");
-        console.error(err);
+        // Never log the raw error object: connection errors can
+        // embed the credentialed MONGO_URI.
+        const message = String(err?.message || err)
+            .replace(/mongodb(\+srv)?:\/\/[^\s"']+/gi, "mongodb://<redacted>");
+        console.error(`${err?.name || "Error"}: ${message}`);
         process.exit(1);
     }
 }

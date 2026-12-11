@@ -4,10 +4,17 @@ const {
     TextInputStyle,
     ActionRowBuilder
 } = require("discord.js");
+const checkPermission = require("../utils/checkPermission");
 
 module.exports = async (interaction) => {
 
     if (!interaction.isButton()) return false;
+
+    // Re-check authorization here, not just in the command that
+    // produced the button/modal: trust can be revoked while the
+    // message lingers, and a future non-ephemeral producer must
+    // not expose unauthenticated edits.
+    if (!(await checkPermission(interaction))) return true;
 
     if (
     interaction.customId !== "edit_card_name" &&

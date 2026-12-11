@@ -19,7 +19,7 @@ module.exports = async userId => {
             $inc: { uses: 1 },
             $setOnInsert: { cooldownUntil: null }
         },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: "after" }
     );
 
     if (data.cooldownUntil && data.cooldownUntil > now) {

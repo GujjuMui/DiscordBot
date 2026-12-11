@@ -73,7 +73,7 @@ module.exports = {
         const doc = await BotSettings.findOneAndUpdate(
             { guildId },
             { $set: set },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: "after" }
         ).lean();
         return normalise(doc);
     },

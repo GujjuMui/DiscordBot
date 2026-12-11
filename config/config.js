@@ -15,11 +15,15 @@ const config = {
     clientId: process.env.CLIENT_ID || "",
     botOwnerId: process.env.BOT_OWNER_ID || process.env.OWNER_ID || "",
 
-    // Guild restrictions
+    // Guild restrictions. The allowlist fails CLOSED: with no
+    // ALLOWED_GUILD_IDS the bot refuses every guild unless
+    // ALLOW_ALL_GUILDS=true is set explicitly — a missing or
+    // typo'd variable must never silently mean "every server".
     allowedGuildIds: (process.env.ALLOWED_GUILD_IDS || "")
         .split(",")
         .map(id => id.trim())
         .filter(Boolean),
+    allowAllGuilds: parseBool(process.env.ALLOW_ALL_GUILDS, false),
 
     // Feature Flags — all six, default true. deploy-commands.js,
     // sync.js and the command loader read these exact keys.
@@ -56,7 +60,7 @@ if (!config.botOwnerId) {
 console.log("========================================");
 console.log("          FEATURE FLAGS STATUS          ");
 console.log("========================================");
-console.log(`- Allowed Guilds      : ${config.allowedGuildIds.length > 0 ? config.allowedGuildIds.join(", ") : "All Guilds (Unrestricted)"}`);
+console.log(`- Allowed Guilds      : ${config.allowedGuildIds.length > 0 ? config.allowedGuildIds.join(", ") : (config.allowAllGuilds ? "All Guilds (ALLOW_ALL_GUILDS=true)" : "NONE — set ALLOWED_GUILD_IDS (fail closed)")}`);
 console.log("========================================");
 
 module.exports = config;

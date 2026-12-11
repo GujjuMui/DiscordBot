@@ -37,7 +37,7 @@ module.exports = {
         return Art.findOneAndUpdate(
             { artId: String(artId).toUpperCase() },
             { $set: patch },
-            { new: true }
+            { returnDocument: "after" }
         ).lean();
     },
 

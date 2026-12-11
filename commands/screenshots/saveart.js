@@ -66,28 +66,6 @@ module.exports = {
             .map(tag => tag.trim())
             .filter(Boolean);
 
-        const artId = await generateArtId();
-
-        const imageFile = await saveImage(
-            image,
-            "arts",
-            artId
-        );
-
-        const art = await ArtRepository.create({
-
-            artId,
-            artName: name,
-            category,
-            tags,
-
-            imageFile,
-
-            uploader: interaction.user.username,
-            uploaderId: interaction.user.id
-
-        });
-
         const channel = interaction.guild.channels.cache.find(
             c => c.name === settings.channels.arts
         );
@@ -98,6 +76,38 @@ module.exports = {
                 "❌" + " #sfa-arts channel not found."
             );
 
+        }
+
+        // Generate + upload + create, retrying with a fresh ID if
+        // the generated one collides with an existing artwork (the
+        // ID counter can lag behind the collection after a move).
+        let art = null;
+        for (let attempt = 0; attempt < 3 && !art; attempt++) {
+            const artId = await generateArtId();
+
+            const imageFile = await saveImage(
+                image,
+                "arts",
+                artId
+            );
+
+            try {
+                art = await ArtRepository.create({
+
+                    artId,
+                    artName: name,
+                    category,
+                    tags,
+
+                    imageFile,
+
+                    uploader: interaction.user.username,
+                    uploaderId: interaction.user.id
+
+                });
+            } catch (err) {
+                if (err.code !== 11000 || attempt === 2) throw err;
+            }
         }
 
 const { embed, files } = createArtEmbed(art, 0, 1);

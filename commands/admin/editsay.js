@@ -42,7 +42,10 @@ module.exports = {
                 return interaction.editReply({ content: "❌ I can only edit messages sent by myself." });
             }
 
-            await targetMsg.edit(newContent);
+            await targetMsg.edit({
+                content: newContent,
+                allowedMentions: { parse: ["users", "roles"] }
+            });
             await interaction.editReply({ content: "✅ Message edited successfully." });
         } catch (error) {
             await interaction.editReply({ content: `❌ Failed to edit message: ${error.message}` });

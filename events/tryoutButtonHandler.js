@@ -7,7 +7,8 @@ const {
 } = require("discord.js");
 
 const logger = require("../utils/logger");
-const { resolveRole, SetupPermissionError } = require("../services/guildSetup");
+const assertGrantable = require("../utils/assertGrantable");
+const { resolveRole } = require("../services/guildSetup");
 
 module.exports = async interaction => {
 
@@ -21,40 +22,48 @@ module.exports = async interaction => {
         return false;
     }
 
-    // Tester / pending / clan roles are resolved (stored ID, then
-    // canonical name, then created) instead of erroring when they
-    // are not configured yet.
-    let R;
-    try {
-        const resolve = async key =>
-            (await resolveRole(interaction.guild, key)).role.id;
-        R = {
-            tryoutTesterAS: await resolve("tryoutTesterAS"),
-            tryoutTesterEU: await resolve("tryoutTesterEU"),
-            pendingTryoutAS: await resolve("pendingTryoutAS"),
-            pendingTryoutEU: await resolve("pendingTryoutEU"),
-            clanMemberAS: await resolve("clanMemberAS"),
-            clanMemberEU: await resolve("clanMemberEU")
-        };
-    } catch (err) {
-        if (err instanceof SetupPermissionError) {
-            await interaction.reply({
-                content: err.message,
-                flags: MessageFlags.Ephemeral
-            });
-            return true;
-        }
-        throw err;
+    const [, action, userId] = interaction.customId.split("_");
+
+    // A tester must never decide their own tryout. (Removing
+    // yourself — withdrawing the application — stays allowed.)
+    if (action !== "remove" && interaction.user.id === userId) {
+        await interaction.reply({
+            content: "❌ You cannot decide your own tryout. Another tester has to handle it.",
+            flags: MessageFlags.Ephemeral
+        });
+        return true;
     }
+
+    // Tester / pending roles are looked up, never created here:
+    // a button click must not spawn roles (Wick anti-nuke reads
+    // bursts of creations as an attack). Missing roles mean an
+    // admin has not run /setup yet.
+    const resolveId = async key => {
+        const resolved = await resolveRole(
+            interaction.guild, key, { create: false }
+        ).catch(() => null);
+        return resolved?.role?.id || null;
+    };
+    const R = {
+        tryoutTesterAS: await resolveId("tryoutTesterAS"),
+        tryoutTesterEU: await resolveId("tryoutTesterEU"),
+        pendingTryoutAS: await resolveId("pendingTryoutAS"),
+        pendingTryoutEU: await resolveId("pendingTryoutEU"),
+        clanMemberAS: await resolveId("clanMemberAS"),
+        clanMemberEU: await resolveId("clanMemberEU")
+    };
 
     // interaction.member is null in DMs / for uncached members.
     const memberRoles = interaction.member?.roles?.cache;
-    const allowed = Boolean(
-        memberRoles?.has(R.tryoutTesterAS) ||
-        memberRoles?.has(R.tryoutTesterEU)
+    const isAdmin = Boolean(
+        interaction.member?.permissions?.has("Administrator")
+    );
+    const isTester = Boolean(
+        (R.tryoutTesterAS && memberRoles?.has(R.tryoutTesterAS)) ||
+        (R.tryoutTesterEU && memberRoles?.has(R.tryoutTesterEU))
     );
 
-    if (!allowed) {
+    if (!isTester && !isAdmin) {
 
         await interaction.reply({
 
@@ -67,8 +76,6 @@ module.exports = async interaction => {
         return true;
 
     }
-
-    const [, action, userId] = interaction.customId.split("_");
 
 const member = await interaction.guild.members.fetch(userId).catch(() => null);
 
@@ -107,6 +114,21 @@ const pendingRole = hasPendingAS
     ? R.pendingTryoutAS
     : R.pendingTryoutEU;
 
+// Region binding: an AS tester decides AS applicants, an EU
+// tester decides EU applicants. Administrators may decide either.
+if (!isAdmin) {
+    const regionTesterRole = hasPendingAS
+        ? R.tryoutTesterAS
+        : R.tryoutTesterEU;
+    if (!regionTesterRole || !memberRoles?.has(regionTesterRole)) {
+        await interaction.reply({
+            content: `❌ Only ${hasPendingAS ? "AS" : "EU"} tryout testers can decide this application.`,
+            flags: MessageFlags.Ephemeral
+        });
+        return true;
+    }
+}
+
 // The remove branch was missing entirely: the customId prefix
 // tryout_remove_ was claimed above, but no branch handled it, so
 // the handler fell through and did nothing. Remove the pending
@@ -143,12 +165,27 @@ const disabledRow = new ActionRowBuilder().addComponents(
 
 if (action === "pass") {
 
-    await member.roles.remove(pendingRole);
-
     const clanMemberRoleId =
         pendingRole === R.pendingTryoutAS
             ? R.clanMemberAS
             : R.clanMemberEU;
+
+    // The clan role is granted on a button click, so it must be
+    // safe to grant; check before touching the pending role so a
+    // misconfiguration leaves the application intact.
+    const clanRole = clanMemberRoleId
+        ? interaction.guild.roles.cache.get(clanMemberRoleId)
+        : null;
+    const grantError = assertGrantable(interaction.guild, clanRole);
+    if (grantError) {
+        await interaction.reply({
+            content: `❌ Cannot pass this applicant: ${grantError} Please ask an admin to check the clan role.`,
+            flags: MessageFlags.Ephemeral
+        });
+        return true;
+    }
+
+    await member.roles.remove(pendingRole);
 
     await member.roles.add(clanMemberRoleId);
 

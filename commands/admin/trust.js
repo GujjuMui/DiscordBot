@@ -90,6 +90,37 @@ module.exports = {
 
         }
 
+        // Trusting @everyone would pass the trusted check for
+        // every member (its ID is in everyone's role cache), and
+        // bots have no business holding trusted access.
+        if (role && role.id === interaction.guild?.id) {
+
+            return interaction.reply({
+
+                content:
+                    "❌ The @everyone role cannot be trusted — that would trust every member.",
+
+                flags:
+                    MessageFlags.Ephemeral
+
+            });
+
+        }
+
+        if (user && user.bot) {
+
+            return interaction.reply({
+
+                content:
+                    "❌ Bots cannot be trusted.",
+
+                flags:
+                    MessageFlags.Ephemeral
+
+            });
+
+        }
+
         const targetId =
             user ? user.id : role.id;
 

@@ -7,10 +7,8 @@ const {
 const memberCooldown = require("../../services/memberCooldown");
 const owner = require("../../config/owner");
 const logger = require("../../utils/logger");
-const {
-    resolveRole,
-    SetupPermissionError
-} = require("../../services/guildSetup");
+const assertGrantable = require("../../utils/assertGrantable");
+const { resolveRole } = require("../../services/guildSetup");
 
 // True only if the bot can manage the role (ManageRoles + hierarchy).
 // Checked before any role add/remove so failures are a clear message
@@ -157,48 +155,42 @@ module.exports = {
             });
         }
 
-        // Clan / pending / tester roles are resolved (stored ID,
-        // then canonical name, then created) instead of erroring
-        // when they are not configured yet.
-        let regions;
-        let tryoutTesterAS;
-        let tryoutTesterEU;
-        try {
-            const resolve = async key =>
-                (await resolveRole(interaction.guild, key)).role.id;
-            const [clanAS, pendingAS, clanEU, pendingEU, testerAS, testerEU] =
-                await Promise.all([
-                    resolve("clanMemberAS"),
-                    resolve("pendingTryoutAS"),
-                    resolve("clanMemberEU"),
-                    resolve("pendingTryoutEU"),
-                    resolve("tryoutTesterAS"),
-                    resolve("tryoutTesterEU")
-                ]);
-            regions = {
-                AS: { clanRole: clanAS, pendingRole: pendingAS, name: "FATE AS" },
-                EU: { clanRole: clanEU, pendingRole: pendingEU, name: "FATE EU" }
-            };
-            tryoutTesterAS = testerAS;
-            tryoutTesterEU = testerEU;
-        } catch (err) {
-            if (err instanceof SetupPermissionError) {
-                return interaction.editReply({
-                    content: err.message
-                });
-            }
-            throw err;
-        }
+        // Clan / pending / tester roles are looked up, never
+        // created here: a command anyone can invoke must not
+        // spawn roles before the permission check (Wick anti-nuke
+        // reads bursts of creations as an attack).
+        const resolveId = async key => {
+            const resolved = await resolveRole(
+                interaction.guild, key, { create: false }
+            ).catch(() => null);
+            return resolved?.role?.id || null;
+        };
+        const [clanAS, pendingAS, clanEU, pendingEU, tryoutTesterAS, tryoutTesterEU] =
+            await Promise.all([
+                resolveId("clanMemberAS"),
+                resolveId("pendingTryoutAS"),
+                resolveId("clanMemberEU"),
+                resolveId("pendingTryoutEU"),
+                resolveId("tryoutTesterAS"),
+                resolveId("tryoutTesterEU")
+            ]);
+        const regions = {
+            AS: { clanRole: clanAS, pendingRole: pendingAS, name: "FATE AS" },
+            EU: { clanRole: clanEU, pendingRole: pendingEU, name: "FATE EU" }
+        };
 
-        const hasPermission =
-            member.roles.cache.has(
-                tryoutTesterAS
-            ) ||
-            member.roles.cache.has(
-                tryoutTesterEU
-            );
+        const isOwner = interaction.user.id === owner.ownerId;
+        const isAdmin = member.permissions?.has("Administrator");
+        const testerRoles = {
+            AS: tryoutTesterAS,
+            EU: tryoutTesterEU
+        };
+        const isTester = Boolean(
+            (tryoutTesterAS && member.roles.cache.has(tryoutTesterAS)) ||
+            (tryoutTesterEU && member.roles.cache.has(tryoutTesterEU))
+        );
 
-        if (!hasPermission) {
+        if (!isTester && !isAdmin && !isOwner) {
 
             return interaction.editReply({
 
@@ -267,6 +259,49 @@ module.exports = {
         const regionData =
             regions[region];
 
+        if (!regionData.clanRole) {
+            return interaction.editReply({
+                content: "❌ Clan roles are not set up yet. Please ask an admin to run `/setup`."
+            });
+        }
+
+        // Region binding: a tester manages their own region only.
+        // Administrators and the bot owner may manage either.
+        if (!isAdmin && !isOwner) {
+            const regionTesterRole = testerRoles[region];
+            if (!regionTesterRole || !member.roles.cache.has(regionTesterRole)) {
+                return interaction.editReply({
+                    content: `❌ Only ${region} tryout testers can manage ${regionData.name} members.`
+                });
+            }
+        }
+
+        // No self-service clan membership: a tester cannot add or
+        // transfer themselves (removing yourself — leaving — is fine).
+        if (
+            target.id === interaction.user.id &&
+            subcommand !== "remove"
+        ) {
+            return interaction.editReply({
+                content: "❌ You cannot add or transfer yourself. Another tester has to do it."
+            });
+        }
+
+        // A tester must not strip or move members who outrank
+        // them (administrators, higher roles).
+        if (!isAdmin && !isOwner && subcommand !== "add") {
+            const targetHighest = target.roles?.highest?.position ?? 0;
+            const invokerHighest = member.roles?.highest?.position ?? 0;
+            if (
+                target.permissions?.has("Administrator") ||
+                targetHighest >= invokerHighest
+            ) {
+                return interaction.editReply({
+                    content: "❌ You cannot manage a member who has Administrator or a role equal to or higher than yours."
+                });
+            }
+        }
+
         // ======================================
         // ADD
         // ======================================
@@ -297,13 +332,20 @@ module.exports = {
                 });
             }
 
+            const clanRole = interaction.guild.roles.cache.get(regionData.clanRole);
+            if (assertGrantable(interaction.guild, clanRole)) {
+                return interaction.editReply({
+                    content: "❌ That clan role contains dangerous permissions and cannot be assigned this way. Please ask an admin to check it."
+                });
+            }
+
             try {
                 await target.roles.remove([
 
                     regions.AS.pendingRole,
                     regions.EU.pendingRole
 
-                ]).catch(() => {});
+                ].filter(Boolean)).catch(() => {});
 
                 await target.roles.add(
                     regionData.clanRole
@@ -546,6 +588,13 @@ module.exports = {
             if (!botCanManage(interaction, regionData.clanRole) || !botCanManage(interaction, oldRegion.clanRole)) {
                 return interaction.editReply({
                     content: "❌ I cannot transfer that member — check my permissions and role position."
+                });
+            }
+
+            const destinationRole = interaction.guild.roles.cache.get(regionData.clanRole);
+            if (assertGrantable(interaction.guild, destinationRole)) {
+                return interaction.editReply({
+                    content: "❌ That clan role contains dangerous permissions and cannot be assigned this way. Please ask an admin to check it."
                 });
             }
 

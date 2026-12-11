@@ -41,7 +41,7 @@ module.exports = {
         return Card.findOneAndUpdate(
             { cardId: String(cardId).toUpperCase() },
             { $set: patch },
-            { new: true }
+            { returnDocument: "after" }
         ).lean();
     },
 

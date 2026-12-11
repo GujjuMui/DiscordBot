@@ -40,13 +40,15 @@ module.exports = async ({
 }) => {
     if (!guild || !user) return;
 
-    // The logs channel is resolved the same way as every other
-    // channel (stored ID, then canonical name, then created under
-    // HORNET). A failure to resolve it is a silent no-op — logging
-    // must never throw.
+    // The logs channel is looked up (stored ID, then canonical
+    // name) but never created here: recreating a deleted logs
+    // channel on any log call is exactly the kind of surprise
+    // creation anti-nuke bots flag. /setup creates it. A missing
+    // channel is a silent no-op — logging must never throw.
     let channel = null;
     try {
-        ({ channel } = await resolveChannel(guild, "logs"));
+        const resolved = await resolveChannel(guild, "logs", { create: false });
+        channel = resolved?.channel || null;
     } catch {
         return;
     }

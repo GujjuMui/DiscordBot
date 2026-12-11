@@ -13,6 +13,26 @@ module.exports = async function saveImage(attachment, folder, fileName) {
         throw new Error("Image attachment URL is missing.");
     }
 
+    // Only Discord's own CDN hosts are fetched. Callers pass
+    // attachment URLs today; the allowlist keeps a future
+    // user-supplied URL from turning this into an SSRF fetch.
+    let attachmentUrl;
+    try {
+        attachmentUrl = new URL(attachment.url);
+    } catch {
+        throw new Error("Image attachment URL is invalid.");
+    }
+    const allowedHosts = new Set([
+        "cdn.discordapp.com",
+        "media.discordapp.net"
+    ]);
+    if (
+        attachmentUrl.protocol !== "https:" ||
+        !allowedHosts.has(attachmentUrl.hostname)
+    ) {
+        throw new Error("Image attachment URL host is not allowed.");
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     let response;

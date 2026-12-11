@@ -6,7 +6,7 @@ const {
     MessageFlags
 } = require("discord.js");
 
-const { resolveRole, SetupPermissionError } = require("../services/guildSetup");
+const { resolveRole } = require("../services/guildSetup");
 
 module.exports = async interaction => {
 
@@ -21,41 +21,30 @@ module.exports = async interaction => {
 
     const isAS = interaction.customId === "clan_join_as";
 
-    // Member / pending / clan roles are resolved (stored ID, then
-    // canonical name, then created) instead of erroring when they
-    // are not configured yet.
-    let memberRole;
-    let pendingTryoutRole;
-    let pendingTryoutAS;
-    let pendingTryoutEU;
-    let clanMemberAS;
-    let clanMemberEU;
-    try {
-        ({ role: memberRole } = await resolveRole(interaction.guild, "member"));
-        ({ role: pendingTryoutRole } = await resolveRole(
-            interaction.guild,
-            isAS ? "pendingTryoutAS" : "pendingTryoutEU"
-        ));
-        ({ role: { id: pendingTryoutAS } } = await resolveRole(interaction.guild, "pendingTryoutAS"));
-        ({ role: { id: pendingTryoutEU } } = await resolveRole(interaction.guild, "pendingTryoutEU"));
-        ({ role: { id: clanMemberAS } } = await resolveRole(interaction.guild, "clanMemberAS"));
-        ({ role: { id: clanMemberEU } } = await resolveRole(interaction.guild, "clanMemberEU"));
-    } catch (err) {
-        if (err instanceof SetupPermissionError) {
-            await interaction.reply({
-                content: err.message,
-                flags: MessageFlags.Ephemeral
-            });
-            return true;
-        }
-        throw err;
-    }
+    // Member / pending / clan roles are looked up, never created
+    // here: a Join click must not spawn roles (Wick anti-nuke
+    // reads bursts of creations as an attack). Missing roles mean
+    // an admin has not run /setup yet.
+    const resolveId = async key => {
+        const resolved = await resolveRole(
+            interaction.guild, key, { create: false }
+        ).catch(() => null);
+        return resolved?.role?.id || null;
+    };
+    const memberRole = await resolveId("member");
+    const pendingTryoutRole = await resolveId(
+        isAS ? "pendingTryoutAS" : "pendingTryoutEU"
+    );
+    const pendingTryoutAS = await resolveId("pendingTryoutAS");
+    const pendingTryoutEU = await resolveId("pendingTryoutEU");
+    const clanMemberAS = await resolveId("clanMemberAS");
+    const clanMemberEU = await resolveId("clanMemberEU");
 
     if (!memberRole || !pendingTryoutRole) {
 
         await interaction.reply({
 
-            content: "❌" + " Required roles were not found.",
+            content: "❌" + " Tryouts are not set up yet. Please ask an admin to run `/setup`.",
 
             flags: MessageFlags.Ephemeral
 

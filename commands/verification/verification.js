@@ -33,6 +33,7 @@ const {
     parseAccentColor
 } = require("../../services/verificationSetup");
 const VerificationRepository = require("../../repositories/VerificationRepository");
+const assertGrantable = require("../../utils/assertGrantable");
 
 const HEX_COLOR = /^#?[0-9a-fA-F]{6}$/;
 
@@ -213,7 +214,17 @@ async function runSetup(interaction, guild) {
 async function runConfig(interaction, guild) {
         const patch = {};
         const role = interaction.options.getRole("verified_role");
-        if (role) patch.verifiedRoleId = role.id;
+        if (role) {
+            // The verified role is self-granted by anyone who
+            // clicks Verify — it must never be a privileged role.
+            const grantError = assertGrantable(guild, role);
+            if (grantError) {
+                return interaction.editReply({
+                    content: `❌ ${role} cannot be the verified role: ${grantError}`
+                });
+            }
+            patch.verifiedRoleId = role.id;
+        }
 
         const channelOptions = [
             ["onboarding_channel", "onboardingChannelId"],

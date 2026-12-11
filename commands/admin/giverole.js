@@ -160,6 +160,21 @@ if (hasDangerousPermission) {
 
         }
 
+        // A source of @everyone means the whole server. Cap mass
+        // assignment so one command cannot role-bomb thousands of
+        // members (also exactly what anti-nuke bots flag).
+        const MAX_GIVEROLE_MEMBERS = 500;
+        if (members.size > MAX_GIVEROLE_MEMBERS) {
+
+            return interaction.editReply({
+
+                content:
+                    `❌ That would assign ${targetRole} to ${members.size} members — over the ${MAX_GIVEROLE_MEMBERS} safety cap. Use a narrower source role.`
+
+            });
+
+        }
+
         // =========================
         // CONFIRMATION
         // =========================

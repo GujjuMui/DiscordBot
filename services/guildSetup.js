@@ -180,6 +180,38 @@ function requirePermission(guild, flag, message) {
     }
 }
 
+// ---- mutation spacing (Wick anti-nuke safety) ----
+//
+// Every channel/role creation, move, rename, overwrite edit and
+// delete the bot makes through this module goes through one
+// serialized queue with a minimum gap between mutations. A
+// /setup run that needs 30+ creations therefore takes about a
+// minute instead of bursting — mass-create bursts are exactly
+// what anti-nuke bots (Wick) ban for. Serialization also closes
+// the check-then-create race where two concurrent resolves both
+// create the same channel/role.
+// Zero under `node --test` (NODE_TEST_CONTEXT is set by the test
+// runner, never in production) so the suite does not wait out
+// real spacing between mocked mutations.
+const MUTATION_SPACING_MS = process.env.NODE_TEST_CONTEXT ? 0 : 1600;
+let mutationQueue = Promise.resolve();
+let lastMutationAt = 0;
+
+function spacedMutation(fn) {
+    const run = async () => {
+        const wait = lastMutationAt + MUTATION_SPACING_MS - Date.now();
+        if (wait > 0) {
+            await new Promise(resolve => setTimeout(resolve, wait));
+        }
+        lastMutationAt = Date.now();
+        return fn();
+    };
+    const result = mutationQueue.then(run, run);
+    // Keep the queue alive across failures.
+    mutationQueue = result.then(() => {}, () => {});
+    return result;
+}
+
 // ---- stored values (static guild.json first, BotSettings second) ----
 
 async function mergedSettings(guild) {
@@ -287,10 +319,10 @@ async function ensureCategory(guild, key) {
         c => c.type === ChannelType.GuildCategory && c.name === name
     );
     if (!category) {
-        category = await guild.channels.create({
+        category = await spacedMutation(() => guild.channels.create({
             name,
             type: ChannelType.GuildCategory
-        });
+        }));
         try {
             await applyVisibility(guild);
         } catch (err) {
@@ -309,7 +341,7 @@ async function placeInCategory(guild, key, channel) {
         const category = await ensureCategory(guild, key);
         if (channel.parentId !== category.id
             && typeof channel.setParent === "function") {
-            await channel.setParent(category.id).catch(() => {});
+            await spacedMutation(() => channel.setParent(category.id)).catch(() => {});
         }
     } catch {
         // No Manage Channels, or creation failed — the channel still
@@ -329,7 +361,7 @@ async function cleanupLegacyCategory(guild) {
     const stillUsed = guild.channels.cache.find(c => c.parentId === legacy.id);
     if (stillUsed) return false;
     if (typeof legacy.delete !== "function") return false;
-    await legacy.delete().catch(() => {});
+    await spacedMutation(() => legacy.delete()).catch(() => {});
     return true;
 }
 
@@ -360,10 +392,17 @@ async function applyVisibility(guild) {
         if (typeof category.permissionOverwrites?.edit !== "function") continue;
         const openToUnverified =
             [...VISIBLE_TO_UNVERIFIED].some(key => CHANNEL_CATEGORIES[key] === group);
-        await category.permissionOverwrites.edit(everyone, { ViewChannel: openToUnverified });
-        await category.permissionOverwrites.edit(memberRole, { ViewChannel: true });
+        // The open category is read-only for @everyone: new
+        // members read the rules and verify, they do not post.
+        // (The support channel keeps its own explicit overwrite
+        // allowing sends, which wins over the category deny.)
+        await spacedMutation(() => category.permissionOverwrites.edit(everyone, {
+            ViewChannel: openToUnverified,
+            ...(openToUnverified ? { SendMessages: false } : {})
+        }));
+        await spacedMutation(() => category.permissionOverwrites.edit(memberRole, { ViewChannel: true }));
         if (botRole) {
-            await category.permissionOverwrites.edit(botRole, { ViewChannel: true });
+            await spacedMutation(() => category.permissionOverwrites.edit(botRole, { ViewChannel: true }));
         }
     }
 }
@@ -436,7 +475,7 @@ async function normalizeRoleName(guild, role, canonicalName) {
     const me = botMember(guild);
     if (!me?.permissions?.has(PermissionFlagsBits.ManageRoles)) return role;
     try {
-        await role.setName(canonicalName);
+        await spacedMutation(() => role.setName(canonicalName));
     } catch {
         // Hierarchy or a transient failure — the role still works
         // under its old name.
@@ -454,32 +493,43 @@ async function resolveChannel(guild, key, { create = true } = {}) {
     if (!canonical) throw new Error(`Unknown channel key: ${key}`);
 
     const stored = await storedChannelValue(guild, key);
-    let channel = await findChannelByStoredValue(guild, stored);
+    const channel = await findChannelByStoredValue(guild, stored);
+    if (channel && isId(stored)) {
+        // Found by stored ID: the admin placed this channel
+        // where it is on purpose — never re-parent it, or a
+        // routine resolve (e.g. writing a log) would undo a
+        // manual rearrange and recreate the old category.
+        return { channel, created: false };
+    }
     if (channel) {
-        if (channel.name === canonical) await placeInCategory(guild, key, channel);
+        // Found via a stored *name* (static settings): adopt it
+        // as the bot-managed channel and place it in its group
+        // category, same as the canonical-name lookup below.
+        await persistChannel(guild, key, channel);
+        await placeInCategory(guild, key, channel);
         return { channel, created: false };
     }
 
-    channel = guild.channels.cache.find(c => c.name === canonical) || null;
-    if (channel) {
-        await persistChannel(guild, key, channel);
+    const byName = guild.channels.cache.find(c => c.name === canonical) || null;
+    if (byName) {
+        await persistChannel(guild, key, byName);
         // Found by canonical name: it is a bot-managed channel, so
         // move it into its group category if it sits elsewhere
         // (e.g. left over from the old single HORNET category).
-        await placeInCategory(guild, key, channel);
-        return { channel, created: false };
+        await placeInCategory(guild, key, byName);
+        return { channel: byName, created: false };
     }
 
     if (!create) return null;
 
     const category = await ensureCategory(guild, key);
-    channel = await guild.channels.create({
+    const created = await spacedMutation(() => guild.channels.create({
         name: canonical,
         type: ChannelType.GuildText,
         parent: category.id
-    });
-    await persistChannel(guild, key, channel);
-    return { channel, created: true };
+    }));
+    await persistChannel(guild, key, created);
+    return { channel: created, created: true };
 }
 
 // Self-roles channel: stored under selfRoles.channel (static) /
@@ -489,9 +539,8 @@ async function resolveSelfRolesChannel(guild, { create = true } = {}) {
     const stored = await storedSelfRolesChannel(guild);
     let channel = await findChannelByStoredValue(guild, stored);
     if (channel) {
-        if (channel.name === SELFROLES_CHANNEL_NAME) {
-            await placeInCategory(guild, "selfRoles", channel);
-        }
+        // Stored ID: admin-placed, never re-parent (see
+        // resolveChannel).
         return { channel, created: false };
     }
 
@@ -505,11 +554,11 @@ async function resolveSelfRolesChannel(guild, { create = true } = {}) {
     if (!create) return null;
 
     const category = await ensureCategory(guild, "selfRoles");
-    channel = await guild.channels.create({
+    channel = await spacedMutation(() => guild.channels.create({
         name: SELFROLES_CHANNEL_NAME,
         type: ChannelType.GuildText,
         parent: category.id
-    });
+    }));
     await persistSelfRolesChannel(guild, channel.id);
     return { channel, created: true };
 }
@@ -533,7 +582,7 @@ async function resolveRole(guild, key, { create = true } = {}) {
     if (!create) return null;
 
     requirePermission(guild, PermissionFlagsBits.ManageRoles, MANAGE_ROLES_MESSAGE);
-    role = await guild.roles.create({ name: def.name });
+    role = await spacedMutation(() => guild.roles.create({ name: def.name }));
     await persistRole(guild, key, role.id);
     return { role, created: true };
 }
@@ -555,9 +604,9 @@ async function resolveGroupedRole(guild, group, sub, { create = true } = {}) {
     if (!create) return null;
 
     requirePermission(guild, PermissionFlagsBits.ManageRoles, MANAGE_ROLES_MESSAGE);
-    role = await guild.roles.create(
+    role = await spacedMutation(() => guild.roles.create(
         def.color ? { name: def.name, color: def.color } : { name: def.name }
-    );
+    ));
     await persistGroupedRole(guild, group, sub, role.id);
     return { role, created: true };
 }
@@ -655,6 +704,7 @@ module.exports = {
     MANAGE_CHANNELS_MESSAGE,
     MANAGE_ROLES_MESSAGE,
     SetupPermissionError,
+    spacedMutation,
     ensureCategory,
     categoryNameFor,
     cleanupLegacyCategory,

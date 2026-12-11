@@ -39,7 +39,7 @@ module.exports = {
         return Link.findOneAndUpdate(
             { title },
             { $set: patch },
-            { new: true }
+            { returnDocument: "after" }
         ).lean();
     },
 

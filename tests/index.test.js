@@ -71,7 +71,11 @@ async function loadBot(options = {}) {
             if (options.permissionError === name) throw new Error('permission failed');
             return options.denied !== name;
         };
-        if (id === './utils/checkGuildAuth') return async () => true;
+        if (id === './utils/checkGuildAuth') {
+            const stub = async () => true;
+            stub.isGuildAllowed = () => true;
+            return stub;
+        }
         // New index.js top-level requires (architecture v1.3). Each stub
         // mirrors the real module's contract for the paths the VM
         // exercises; the real modules are covered by their own tests.

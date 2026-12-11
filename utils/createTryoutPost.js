@@ -93,13 +93,24 @@ Good luck!`
 
     );
 
+    // Ping only the applicant and the tester role. If the tester
+    // role ever resolved to @everyone, an unrestricted mention
+    // would ping the whole server on every application.
+    const pingableTesterRole =
+        testerRoleId && testerRoleId !== guild.id ? [testerRoleId] : [];
+
     await channel.send({
 
         content: `${member} <@&${testerRoleId}>`,
 
         embeds: [embed],
 
-        components: [row]
+        components: [row],
+
+        allowedMentions: {
+            users: [member.id],
+            roles: pingableTesterRole
+        }
 
     });
 

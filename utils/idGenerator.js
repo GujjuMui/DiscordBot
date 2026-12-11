@@ -3,31 +3,57 @@ const ArtRepository = require("../repositories/ArtRepository");
 const CounterRepository = require("../repositories/CounterRepository");
 
 // Primary ID source: an atomic Counter document, advanced with a
-// single findOneAndUpdate $inc. This fixes two bugs in the old
-// regex scan: (1) a lexicographic sort put SFA-9 ahead of SFA-10,
-// so IDs could repeat after SFA-9; (2) two concurrent saves could
-// read the same "last" ID and collide. If the counter errors, fall
-// back to the old scan (numeric sort, not lexicographic).
-async function nextSequence(name) {
-    return CounterRepository.nextSequence(name);
-}
-
-// `repository` is the Card/Art repository for the fallback scan.
-async function generateNextId(repository, field, prefix, counterName) {
-    try {
-        const nextNumber = await nextSequence(counterName);
-        return prefix + "-" + String(nextNumber).padStart(6, "0");
-    } catch (err) {
-        console.error(`[idGenerator] Counter failed for ${counterName}, falling back to scan:`, err.message);
-    }
-
-    // Fallback: scan all matching IDs and take the numeric maximum.
+// single findOneAndUpdate $inc, so two concurrent saves can never
+// receive the same number.
+//
+// Self-healing: the counter is checked against the highest ID
+// already in the collection on every generate. If it has fallen
+// behind existing data — a fresh counter document against a
+// database that already holds SFA-000092, which is exactly what
+// happened when the bot moved deployments — it is fast-forwarded
+// past the maximum instead of handing out IDs that already exist
+// (every save then failed with a duplicate-key error).
+async function maxExistingNumber(repository, prefix) {
     const ids = await repository.findIdsByPrefix(prefix);
     let max = 0;
     for (const id of ids) {
         const match = String(id).match(/-(\d+)$/);
         if (match) max = Math.max(max, Number.parseInt(match[1], 10));
     }
+    return max;
+}
+
+// `repository` is the Card/Art repository for the existing-ID scan.
+async function generateNextId(repository, field, prefix, counterName) {
+    let max = 0;
+    try {
+        max = await maxExistingNumber(repository, prefix);
+    } catch (err) {
+        // The scan is a safety net; the counter still works
+        // without it, and the unique index + save retry backstop.
+        console.error(`[idGenerator] Existing-ID scan failed for ${counterName}:`, err.message);
+    }
+
+    try {
+        let nextNumber = await CounterRepository.nextSequence(counterName);
+        if (nextNumber <= max) {
+            console.warn(
+                `[idGenerator] Counter "${counterName}" was at ${nextNumber} ` +
+                `but ${prefix} IDs already reach ${max} — fast-forwarding.`
+            );
+            nextNumber = await CounterRepository.advanceToAtLeast(
+                counterName, max + 1
+            );
+            if (nextNumber <= max) {
+                nextNumber = await CounterRepository.nextSequence(counterName);
+            }
+        }
+        return prefix + "-" + String(nextNumber).padStart(6, "0");
+    } catch (err) {
+        console.error(`[idGenerator] Counter failed for ${counterName}, falling back to scan:`, err.message);
+    }
+
+    // Fallback: one past the highest existing ID.
     return prefix + "-" + String(max + 1).padStart(6, "0");
 }
 

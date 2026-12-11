@@ -168,13 +168,23 @@ function getImageData(folder, imageFile) {
 
 function createLinkEmbed(link, index, total) {
 
-    let url = link.url;
-
+    // Render only a normalized http(s) URL, percent-encoding the
+    // characters that could break out of the markdown link
+    // (a stored URL containing ")[text](evil" must stay one link).
+    let url = String(link.url || "");
     if (
         !url.startsWith("http://") &&
         !url.startsWith("https://")
     ) {
         url = `https://${url}`;
+    }
+    try {
+        const parsed = new URL(url);
+        url = (parsed.protocol === "http:" || parsed.protocol === "https:")
+            ? parsed.href.replace(/\(/g, "%28").replace(/\)/g, "%29")
+            : "https://discord.com";
+    } catch {
+        url = "https://discord.com";
     }
 
     const embed = new EmbedBuilder()

@@ -43,12 +43,20 @@ module.exports = {
         });
 
         const title = interaction.options.getString("title");
-        const url = interaction.options.getString("url");
+        const rawUrl = interaction.options.getString("url");
         const category = interaction.options.getString("category");
 
-        // Validate URL format before saving
+        // Only http(s) links, stored normalized. Any other scheme
+        // (javascript:, data:, file:) is rejected, and the stored
+        // href cannot break out of the markdown link it is
+        // rendered into later.
+        let url;
         try {
-            new URL(url);
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+                throw new Error("unsupported protocol");
+            }
+            url = parsed.href;
         } catch {
             return interaction.editReply({
                 content: "❌ Invalid URL. Please provide a valid URL starting with `https://` or `http://`."

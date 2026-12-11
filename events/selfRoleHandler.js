@@ -1,5 +1,6 @@
 const { MessageFlags } = require("discord.js");
 const logger = require("../utils/logger");
+const assertGrantable = require("../utils/assertGrantable");
 const { getSelfRoleGroupIds } = require("../services/guildSetup");
 
 // Role groups are resolved per interaction (stored IDs first,
@@ -25,10 +26,16 @@ function roleGroupsFromIds(ids) {
 async function updateExclusiveRoles(interaction, config) {
     const selectedRole = interaction.values?.[0];
     if (!selectedRole) throw new Error("No role selected.");
-    // The role must still exist in this guild.
-    if (!interaction.guild?.roles?.cache?.has(selectedRole)) {
-        throw new Error("That role no longer exists.");
+    // Select values are client-supplied: only a role that is
+    // actually configured for this menu may be granted. Without
+    // this check a crafted interaction could name any role in the
+    // guild (role IDs are public) and grant it to the clicker.
+    if (!config.roles.includes(selectedRole)) {
+        throw new Error("That role is not part of this menu.");
     }
+    const role = interaction.guild?.roles?.cache?.get(selectedRole);
+    const grantError = assertGrantable(interaction.guild, role);
+    if (grantError) throw new Error(grantError);
     const member = interaction.member;
 
     const rolesToRemove = config.roles.filter(roleId =>
@@ -57,10 +64,15 @@ async function updateExclusiveRoles(interaction, config) {
 async function updatePingRoles(interaction, pingRoles) {
     const member = interaction.member;
     const selectedRoles = interaction.values ?? [];
+    // Same allowlist rule as the exclusive menus: every selected
+    // value must be a configured ping role, and safe to grant.
     for (const roleId of selectedRoles) {
-        if (!interaction.guild?.roles?.cache?.has(roleId)) {
-            throw new Error("One of the selected roles no longer exists.");
+        if (!pingRoles.includes(roleId)) {
+            throw new Error("One of the selected roles is not part of this menu.");
         }
+        const role = interaction.guild?.roles?.cache?.get(roleId);
+        const grantError = assertGrantable(interaction.guild, role);
+        if (grantError) throw new Error(grantError);
     }
 
     const rolesToRemove = pingRoles.filter(roleId =>

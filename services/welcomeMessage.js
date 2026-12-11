@@ -53,8 +53,10 @@ async function postVerificationWelcome(guild, member) {
 
     const serverMapId = await (async () => {
         try {
-            const { channel } = await resolveChannel(guild, "serverMap");
-            return channel.id;
+            // Looked up, never created: a Verify click must not
+            // spawn a category + channel.
+            const resolved = await resolveChannel(guild, "serverMap", { create: false });
+            return resolved?.channel?.id || "";
         } catch {
             return "";
         }

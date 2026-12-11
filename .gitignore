@@ -20,3 +20,9 @@ Thumbs.db
 
 # VS Code
 .vscode/config.zip 
+
+# Secrets and local data — never commit
+.env.*
+*.pem
+*.key
+uploads/

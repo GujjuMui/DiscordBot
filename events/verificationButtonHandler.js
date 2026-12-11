@@ -17,6 +17,7 @@ const { VERIFY_MIN_ACCOUNT_AGE_MS, VERIFY_MIN_JOIN_AGE_MS } = require("../config
 const { resolveRole, SetupPermissionError } = require("../services/guildSetup");
 const VerificationRepository = require("../repositories/VerificationRepository");
 const { postVerificationWelcome } = require("../services/welcomeMessage");
+const assertGrantable = require("../utils/assertGrantable");
 const logger = require("../utils/logger");
 
 async function safeDefer(interaction) {
@@ -100,7 +101,9 @@ module.exports = async interaction => {
         return true;
     }
 
-    const joinedAge = Date.now() - interaction.member.joinedTimestamp;
+    const joinedAge = interaction.member.joinedTimestamp
+        ? Date.now() - interaction.member.joinedTimestamp
+        : 0;
     if (joinedAge < VERIFY_MIN_JOIN_AGE_MS) {
         await safeEditReply(interaction, {
             content: "⏱️ Please wait until you've been in the server for **5 minutes** before verifying."
@@ -121,6 +124,18 @@ module.exports = async interaction => {
     if (memberRole.position >= botMember.roles.highest.position) {
         await safeEditReply(interaction, {
             content: "❌ I cannot assign the verified role because it is equal to or higher than my highest role. Please move my role above it."
+        });
+        return true;
+    }
+
+    // The verified role is self-granted by anyone who clicks, so
+    // it must never carry dangerous permissions — refuse even if
+    // an admin configured a privileged role here by mistake.
+    const grantError = assertGrantable(guild, memberRole);
+    if (grantError) {
+        console.error(`[verificationButtonHandler] Refusing to grant verified role ${memberRole.id} in guild ${guild.id}: ${grantError}`);
+        await safeEditReply(interaction, {
+            content: "❌ The verified role is misconfigured (it carries dangerous permissions). Please ask an admin to fix `/verification config`."
         });
         return true;
     }
