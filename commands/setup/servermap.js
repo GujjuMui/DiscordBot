@@ -184,12 +184,13 @@ module.exports = {
             });
         }
 
-        // "Join the clan" redirects to the tryout channel, like
-        // the welcome button; how-to-join is the fallback.
+        // "Join the clan" points at the clan join panel channel,
+        // like the welcome button — the tryout channel is hidden
+        // until a member reacts to that panel.
         const joinResolved = (await resolveChannel(
-            guild, "tryout", { create: false }
-        ).catch(() => null)) || (await resolveChannel(
             guild, "howToJoin", { create: false }
+        ).catch(() => null)) || (await resolveChannel(
+            guild, "tryout", { create: false }
         ).catch(() => null));
         const embed = buildServerMapEmbed(guild, joinResolved?.channel || null);
 

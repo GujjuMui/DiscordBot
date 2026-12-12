@@ -450,7 +450,14 @@ async function resolveChannel(guild, key, { create = true } = {}) {
         return { channel, created: false };
     }
 
-    const byName = guild.channels.cache.find(c => c.name === canonical) || null;
+    let byName = guild.channels.cache.find(c => c.name === canonical) || null;
+    if (!byName && key === "howToJoin") {
+        // Servers name the panel channel with their own emoji
+        // prefix (e.g. 📍┃how-to-join) — match the slug.
+        byName = guild.channels.cache.find(
+            c => typeof c.name === "string" && c.name.includes("how-to-join")
+        ) || null;
+    }
     if (byName) {
         await persistChannel(guild, key, byName);
         return { channel: byName, created: false };
