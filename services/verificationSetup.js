@@ -225,7 +225,7 @@ function flagName(flag) {
 // Create (or reuse) the WELCOME category and its 5 channels, in
 // order, with SETUP_STEP_DELAY_MS between creation API calls.
 // Existing channels (by saved ID, then by exact name) are reused
-// and have their permissions fixed instead of being recreated.
+// in place — never moved, never permission-reset.
 // Returns { category, channels, created, reused, config } where
 // channels maps each CHANNEL_DEFS key to its channel object and
 // config is the saved per-guild verification block.
@@ -299,6 +299,29 @@ async function setupVerificationChannels(guild, { config = null, store = Verific
         }
         channels[def.key] = channel;
         ids[def.key] = channel.id;
+    }
+
+    // Verified members only keep the welcome + server-rules
+    // channels: hide verification / guide / support / onboarding
+    // from the verified role once verification is complete.
+    // Unverified members still see them via @everyone. One spaced
+    // overwrite edit per channel, skipped when already hidden,
+    // best effort — a failure never fails setup.
+    if (saved.verifiedRoleId) {
+        for (const def of CHANNEL_DEFS) {
+            if (def.key === "rulesChannelId") continue;
+            const channel = channels[def.key];
+            if (typeof channel?.permissionOverwrites?.edit !== "function") continue;
+            const existing = channel.permissionOverwrites.cache?.get(saved.verifiedRoleId);
+            const alreadyHidden = existing
+                && (existing.deny?.has?.(PermissionFlagsBits.ViewChannel)
+                    || (BigInt(existing.deny ?? 0) & PermissionFlagsBits.ViewChannel) !== 0n);
+            if (alreadyHidden) continue;
+            await sleep(delayMs);
+            await channel.permissionOverwrites
+                .edit(saved.verifiedRoleId, { ViewChannel: false })
+                .catch(() => {});
+        }
     }
 
     // Persist the auto-detected IDs per guildId (DAO layer).
