@@ -14,8 +14,23 @@ const { getSettings } = require("../../config/configLoader");
 const {
     resolveChannel,
     rememberPickedChannel,
+    rememberPickedRole,
     SetupPermissionError
 } = require("../../services/guildSetup");
+
+// Role options an admin can pick for the tryout flow, mapped to
+// the resolver keys. Servers usually already have these roles
+// under decorated names ("🛠️  •  Pending Tryouts AS") that the
+// canonical names never match — picking them here remembers
+// their IDs, exactly like picked channels.
+const ROLE_OPTIONS = [
+    ["pending_as_role", "pendingTryoutAS", "Existing Pending Tryouts AS role applicants get"],
+    ["pending_eu_role", "pendingTryoutEU", "Existing Pending Tryouts EU role applicants get"],
+    ["tester_as_role", "tryoutTesterAS", "Existing Tryout Tester AS role pinged on applications"],
+    ["tester_eu_role", "tryoutTesterEU", "Existing Tryout Tester EU role pinged on applications"],
+    ["clan_as_role", "clanMemberAS", "Existing Clan Member AS role granted on pass"],
+    ["clan_eu_role", "clanMemberEU", "Existing Clan Member EU role granted on pass"]
+];
 
 module.exports = {
 
@@ -45,6 +60,18 @@ module.exports = {
                 )
         )
 
+        .addSubcommand(sub => {
+            sub
+                .setName("roles")
+                .setDescription("Pick the existing roles the tryout flow uses (nothing is created)");
+            for (const [name, , description] of ROLE_OPTIONS) {
+                sub.addRoleOption(option =>
+                    option.setName(name).setDescription(description)
+                );
+            }
+            return sub;
+        })
+
         .addSubcommand(sub =>
             sub
                 .setName("tryout-channel")
@@ -63,6 +90,22 @@ module.exports = {
         // The tryout channel is always an existing channel the
         // admin picks — the bot never creates one. Picking it here
         // just remembers it; applications then post there.
+        if (interaction.options.getSubcommand() === "roles") {
+            const lines = [];
+            for (const [name, key] of ROLE_OPTIONS) {
+                const role = interaction.options.getRole(name);
+                if (!role) continue;
+                await rememberPickedRole(interaction.guild, key, role);
+                lines.push(`• ${name}: ${role}`);
+            }
+            return interaction.reply({
+                content: lines.length
+                    ? "✅ Tryout roles saved:\n" + lines.join("\n")
+                    : "Pick at least one role option — nothing was changed.",
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
         if (interaction.options.getSubcommand() === "tryout-channel") {
             const picked = interaction.options.getChannel("channel");
             await rememberPickedChannel(interaction.guild, "tryout", picked);

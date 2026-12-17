@@ -264,6 +264,16 @@ async function persistRole(guild, key, id) {
     await updateSetting(guild.id, "roles", key, id);
 }
 
+// An admin picked an existing role for a role key (e.g. the
+// server's own "🛠️  •  Pending Tryouts AS" instead of the
+// canonical "⏳ Pending Tryout AS"). Remember its ID so every
+// later resolveRole finds it — the role itself is never renamed,
+// moved or recreated.
+async function rememberPickedRole(guild, key, role) {
+    if (!ROLE_DEFS[key]) throw new Error(`Unknown role key: ${key}`);
+    await persistRole(guild, key, role.id);
+}
+
 async function persistGroupedRole(guild, group, sub, id) {
     // Nested maps cannot round-trip through BotSettings.roles (a flat
     // Map of String), so the three groups travel as one JSON blob in
@@ -647,5 +657,6 @@ module.exports = {
     getSelfRoleGroupIds,
     getSelfRoleBanners,
     bannerUrl,
-    rememberPickedChannel
+    rememberPickedChannel,
+    rememberPickedRole
 };

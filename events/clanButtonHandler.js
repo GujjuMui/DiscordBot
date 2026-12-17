@@ -21,17 +21,19 @@ module.exports = async interaction => {
 
     const isAS = interaction.customId === "clan_join_as";
 
-    // Member / pending / clan roles are looked up, never created
-    // here: a Join click must not spawn roles (Wick anti-nuke
-    // reads bursts of creations as an attack). Missing roles mean
-    // an admin has not run /setup yet.
+    // Pending / clan roles are looked up, never created here: a
+    // Join click must not spawn roles (Wick anti-nuke reads
+    // bursts of creations as an attack). A missing pending role
+    // means an admin has not set tryouts up yet. (The member
+    // role is not needed to open the application modal — gating
+    // on it broke the panel on servers whose member role has a
+    // decorated name the resolver cannot match.)
     const resolveId = async key => {
         const resolved = await resolveRole(
             interaction.guild, key, { create: false }
         ).catch(() => null);
         return resolved?.role?.id || null;
     };
-    const memberRole = await resolveId("member");
     const pendingTryoutRole = await resolveId(
         isAS ? "pendingTryoutAS" : "pendingTryoutEU"
     );
@@ -40,7 +42,7 @@ module.exports = async interaction => {
     const clanMemberAS = await resolveId("clanMemberAS");
     const clanMemberEU = await resolveId("clanMemberEU");
 
-    if (!memberRole || !pendingTryoutRole) {
+    if (!pendingTryoutRole) {
 
         await interaction.reply({
 
